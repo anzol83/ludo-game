@@ -38,7 +38,7 @@ The examples below use `https://ludosocial.app` for the site and
 4. **Connect → Drivers** gives you a connection string. Put the database name in the
    path:
    ```
-   mongodb+srv://ludo-app:PASSWORD@cluster0.abcde.mongodb.net/ludo-social?retryWrites=true&w=majority
+mongodb+srv://<username>:<password>@<cluster-host>/<database>?retryWrites=true&w=majority
    ```
    Without `/ludo-social`, data goes into a database called `test`.
 5. That's it. The server creates its `rooms` collection and TTL index on first boot
