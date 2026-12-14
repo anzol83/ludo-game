@@ -1,0 +1,5 @@
+# Room pages are kept out of search results with an X-Robots-Tag: noindex header
+# (see vercel.json), not blocked here — chat apps must still fetch invite links
+# to show their preview cards.
+User-agent: *
+Allow: /

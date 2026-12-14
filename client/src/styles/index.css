@@ -1,0 +1,89 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/fraunces';
+@import '@fontsource-variable/nunito';
+
+/*
+ * Phones held sideways: too short to stack seats, board and dice. The game
+ * screen switches to two columns (board left, controls right) only here.
+ */
+@custom-variant short-landscape (@media (orientation: landscape) and (max-height: 500px));
+
+/*
+ * Design tokens. Every colour/typeface in the UI comes from here so the
+ * board, tokens and chrome stay one coherent palette.
+ * `static` emits every variable even if no utility uses it, because the SVG
+ * board reads player colours via var(--color-player-*) at runtime.
+ */
+@theme static {
+  --font-display: 'Fraunces Variable', ui-serif, Georgia, serif;
+  --font-sans: 'Nunito Variable', ui-sans-serif, system-ui, sans-serif;
+
+  /* Surfaces: warm paper, never pure white. */
+  --color-paper: #fbf6ee;
+  --color-paper-deep: #f3ebdd;
+  --color-card: #fffdf8;
+  --color-line: #e6dccb;
+
+  /* Ink: warm near-black and muted secondary. */
+  --color-ink: #2a221c;
+  --color-ink-soft: #6b5e52;
+  --color-ink-faint: #76685a; /* ≥4.5:1 on every surface */
+
+  /* Player colours — rich, distinct, and distinguishable for common colour-vision differences
+     when paired with seat position and labels. */
+  --color-player-red: #d9443a;
+  --color-player-red-soft: #f7d9d4;
+  --color-player-red-deep: #a3291f;
+  --color-player-green: #2e9466;
+  --color-player-green-soft: #d3ecdf;
+  --color-player-green-deep: #1d6a47;
+  --color-player-yellow: #edae2e;
+  --color-player-yellow-soft: #fbecc8;
+  --color-player-yellow-deep: #8f6206; /* dark enough for small text */
+  --color-player-blue: #2f66c9;
+  --color-player-blue-soft: #d6e2f6;
+  --color-player-blue-deep: #1e4690;
+
+  --radius-card: 1.25rem;
+  --shadow-card: 0 1px 0 rgb(42 34 28 / 0.04), 0 8px 24px -12px rgb(42 34 28 / 0.18);
+  --shadow-press: 0 3px 0 rgb(42 34 28 / 0.9);
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+    min-height: 100dvh;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ink;
+  }
+}
+
+/* The active player's yard breathes so it's obvious whose turn it is. */
+.yard-active {
+  animation: yard-pulse 1.4s ease-in-out infinite;
+}
+@keyframes yard-pulse {
+  0%,
+  100% {
+    opacity: 0.9;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

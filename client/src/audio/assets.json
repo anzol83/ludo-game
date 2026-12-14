@@ -1,0 +1,74 @@
+{
+  "sfx": {
+    "dice-roll": {
+      "file": "dice-roll.mp3",
+      "seconds": 0.79
+    },
+    "dice-land": {
+      "file": "dice-land.mp3",
+      "seconds": 0.306
+    },
+    "six": {
+      "file": "six.mp3",
+      "seconds": 1.583
+    },
+    "token-select": {
+      "file": "token-select.mp3",
+      "seconds": 0.09
+    },
+    "token-step": {
+      "file": "token-step.mp3",
+      "seconds": 0.07
+    },
+    "token-out": {
+      "file": "token-out.mp3",
+      "seconds": 0.232
+    },
+    "capture": {
+      "file": "capture.mp3",
+      "seconds": 0.773
+    },
+    "turn": {
+      "file": "turn.mp3",
+      "seconds": 1.226
+    },
+    "home-lane": {
+      "file": "home-lane.mp3",
+      "seconds": 1.066
+    },
+    "home": {
+      "file": "home.mp3",
+      "seconds": 2.133
+    },
+    "win": {
+      "file": "win.mp3",
+      "seconds": 4.095
+    },
+    "reaction": {
+      "file": "reaction.mp3",
+      "seconds": 0.12
+    },
+    "ui-tap": {
+      "file": "ui-tap.mp3",
+      "seconds": 0.035
+    },
+    "no-move": {
+      "file": "no-move.mp3",
+      "seconds": 0.817
+    }
+  },
+  "music": {
+    "music-lobby": {
+      "file": "music-lobby.mp3",
+      "loopStart": 0.5,
+      "loopEnd": 42.239138,
+      "seconds": 41.739
+    },
+    "music-game": {
+      "file": "music-game.mp3",
+      "loopStart": 0.5,
+      "loopEnd": 33.603447,
+      "seconds": 33.103
+    }
+  }
+}

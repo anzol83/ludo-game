@@ -1,0 +1,47 @@
+# Render Blueprint for the Ludo Social game server (Socket.IO needs a persistent process).
+# Deploy: Render dashboard → New → Blueprint → pick this repo. Then set the secret env vars.
+services:
+  - type: web
+    name: ludo-social-server
+    runtime: node
+    # Persistent sockets: use a paid instance — free instances sleep and drop every game.
+    plan: starter
+    region: singapore # pick the region closest to your players (and your Atlas cluster)
+    branch: main
+    # NODE_ENV=production (below) is also set during the build, which makes a plain
+    # `npm ci` skip devDependencies — including tsup, which the build needs.
+    buildCommand: npm ci --include=dev && npm run build -w @ludo/server
+    startCommand: npm run start -w @ludo/server
+    healthCheckPath: /health
+    # One instance: rooms and sockets live in this process (see docs/DEPLOYMENT.md, "Deploys").
+    numInstances: 1
+    # The app stores nothing here. A persistent disk is attached only because it
+    # turns off Render's zero-downtime deploys, which otherwise run the old and new
+    # instance side by side for over a minute — two copies of every live room. With
+    # it, a deploy stops the old instance (which saves every room and releases its
+    # lease) before the new one starts. The MongoDB lease (server/src/rooms/lease.ts)
+    # still keeps a second instance from serving if they ever do overlap.
+    disk:
+      name: deploy-mode
+      mountPath: /var/data
+      sizeGB: 1
+    # SIGTERM → SIGKILL window. The server finishes its shutdown (save, release, close) within 20 s.
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      # Render's proxy appends the client address to X-Forwarded-For: trust exactly one hop.
+      # Check after deploying: GET /ip must show your own address (docs/DEPLOYMENT.md).
+      - key: TRUST_PROXY
+        value: "1"
+      - key: CLIENT_ORIGIN
+        sync: false # e.g. https://ludosocial.app,https://www.ludosocial.app
+      - key: MONGODB_URI
+        sync: false # Atlas connection string (secret)
+      # Time for each decision (roll, then move) before the server skips the turn.
+      - key: TURN_TIMEOUT_MS
+        value: "20000"
+      - key: LOG_LEVEL
+        value: info

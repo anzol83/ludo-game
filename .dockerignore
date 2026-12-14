@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+**/dist
+# The image only builds the server, but `npm ci` reads every workspace listed in
+# the lockfile, so the client's package.json must be in the context (nothing else of it).
+client/*
+!client/package.json
+tools
+docs
+e2e
+**/__pycache__
+.git
+**/.env
+**/.env.*
