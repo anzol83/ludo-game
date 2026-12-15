@@ -4,6 +4,7 @@ import { HomePage } from '../pages/HomePage.tsx';
 import { NotFoundPage } from '../pages/NotFoundPage.tsx';
 import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { RouteLoading } from './RouteLoading.tsx';
+import { Analytics } from '@vercel/analytics/react';
 
 // The landing page ships in the first bundle. Everything else (and the
 // socket connection to the game server) loads only when someone plays.
@@ -24,7 +25,11 @@ const router = createBrowserRouter([
   { path: '/room/:code', element: page(<RoomPage />) },
   { path: '*', element: page(<NotFoundPage />) },
 ]);
-
 export function App() {
-  return <RouterProvider router={router} />;
+  return (
+    <>
+      <RouterProvider router={router} />
+      <Analytics />
+    </>
+  );
 }
