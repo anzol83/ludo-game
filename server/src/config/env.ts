@@ -13,12 +13,7 @@ const bool = z
  */
 const originList = z
   .string()
-  .transform((value) =>
-    value
-      .split(',')
-      .map((origin) => origin.trim().replace(/\/+$/, ''))
-      .filter((origin) => origin.length > 0),
-  )
+  .transform((value) => normalizeOrigins(value))
   .pipe(
     z
       .array(
@@ -30,11 +25,34 @@ const originList = z
       .min(1),
   );
 
+/**
+ * Splits and normalizes CLIENT_ORIGIN the one way every check uses: entries are
+ * trimmed, wrapping quotes pasted from a .env file are removed, trailing slashes
+ * dropped, scheme and host lowercased (browsers send them lowercase), duplicates removed.
+ */
+export function normalizeOrigins(value: string): string[] {
+  const origins = value
+    .split(',')
+    .map((origin) =>
+      origin
+        .trim()
+        .replace(/^(['"])(.*)\1$/, '$2')
+        .trim()
+        .replace(/\/+$/, '')
+        .toLowerCase(),
+    )
+    .filter((origin) => origin.length > 0);
+  return [...new Set(origins)];
+}
+
+const DEV_CLIENT_ORIGIN = ['http://localhost:5173'];
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().min(1).max(65535).default(3001),
-    CLIENT_ORIGIN: originList.default(['http://localhost:5173']),
+    /** Required in production; development and tests fall back to the Vite dev server. */
+    CLIENT_ORIGIN: originList.optional(),
     MONGODB_URI: z
       .string()
       .trim()
@@ -66,21 +84,27 @@ const envSchema = z
     /** Rooms one IP may create per 10 minutes. */
     ROOM_CREATES_PER_IP: z.coerce.number().int().min(1).default(20),
   })
-  .transform(({ AWAY_TURN_MS, TURN_TIMEOUT_MS: turnTimeout, ...env }) => ({
-    ...env,
-    TURN_TIMEOUT_MS: turnTimeout ?? AWAY_TURN_MS ?? TURN_TIMEOUT_MS,
-  }))
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') return;
     if (env.MONGODB_URI === undefined) {
       ctx.addIssue({ code: 'custom', path: ['MONGODB_URI'], message: 'MONGODB_URI is required in production' });
+    }
+    // No silent fallback: a production server must be told which site may connect.
+    if (env.CLIENT_ORIGIN === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['CLIENT_ORIGIN'], message: 'CLIENT_ORIGIN is required in production (e.g. https://your-site.vercel.app)' });
+      return;
     }
     for (const origin of env.CLIENT_ORIGIN) {
       if (!origin.startsWith('https://')) {
         ctx.addIssue({ code: 'custom', path: ['CLIENT_ORIGIN'], message: `Production origins must use https: ${origin}` });
       }
     }
-  });
+  })
+  .transform(({ AWAY_TURN_MS, TURN_TIMEOUT_MS: turnTimeout, CLIENT_ORIGIN, ...env }) => ({
+    ...env,
+    CLIENT_ORIGIN: CLIENT_ORIGIN ?? DEV_CLIENT_ORIGIN,
+    TURN_TIMEOUT_MS: turnTimeout ?? AWAY_TURN_MS ?? TURN_TIMEOUT_MS,
+  }));
 
 export type Env = z.infer<typeof envSchema>;
 

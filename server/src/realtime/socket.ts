@@ -39,6 +39,13 @@ export interface SocketServerOptions {
   /** Per-socket cap on game:roll/game:move. */
   gameActionLimit?: RateLimit;
   security?: Partial<SocketSecurity>;
+  /**
+   * Whether this instance may serve games yet. A replacement instance listens
+   * (so the platform sees a healthy process) but refuses game connections and
+   * requests until it owns the single-writer lease and has restored rooms.
+   * Default: always.
+   */
+  acceptingGames?: () => boolean;
 }
 
 export const DEFAULT_GAME_ACTION_LIMIT: RateLimit = { limit: 8, windowMs: 2_000 };
@@ -73,6 +80,7 @@ export function createSocketServer(
     ...options.security,
   };
   const isAllowedOrigin = originMatcher(security.origins);
+  const acceptingGames = options.acceptingGames ?? (() => true);
   let draining = false;
 
   const io: GameServer = new Server(httpServer, {
@@ -86,8 +94,17 @@ export function createSocketServer(
       }
       const origin = req.headers.origin;
       const ok = origin === undefined ? security.allowMissingOrigin : isAllowedOrigin(origin);
-      if (!ok) logger.warn('socket.origin_rejected', { origin: origin ?? null });
-      cb(null, ok);
+      if (!ok) {
+        logger.warn('socket.origin_rejected', { origin: origin ?? null, allowedOrigins: security.origins });
+        cb(null, false);
+        return;
+      }
+      // Refused at the transport level, so clients retry with their normal backoff.
+      if (!acceptingGames()) {
+        cb('Server is starting', false);
+        return;
+      }
+      cb(null, true);
     },
     // Lets a client that drops briefly (mobile network switch, tab sleep)
     // resume its session and receive missed events.
@@ -101,6 +118,14 @@ export function createSocketServer(
 
   // Per-IP connection cap: one person can't exhaust the server with sockets.
   const perIp = new Map<string, number>();
+  // Defense in depth behind allowRequest: never attach a socket before the instance is ready.
+  io.use((_socket, next) => {
+    if (draining || !acceptingGames()) {
+      next(new Error('Server is starting'));
+      return;
+    }
+    next();
+  });
   io.use((socket, next) => {
     const ip = clientIp(socket.handshake.headers, socket.handshake.address, security.trustProxy);
     const count = perIp.get(ip) ?? 0;
@@ -127,7 +152,8 @@ export function createSocketServer(
       const ip = clientIp(socket.handshake.headers, socket.handshake.address, security.trustProxy);
       return createLimiter.allow(ip) ? null : 'RATE_LIMITED';
     },
-    isDraining: () => draining,
+    // Not ready yet counts as draining: no room request runs before the lease is ours.
+    isDraining: () => draining || !acceptingGames(),
   });
 
   io.on('connection', (socket) => {
@@ -154,6 +180,7 @@ export function createSocketServer(
   });
 
   const interval = setInterval(() => {
+    if (!acceptingGames()) return; // rooms aren't ours (or fully restored) yet
     roomHandlers.sweep();
     createLimiter.prune();
   }, options.sweepIntervalMs ?? 10_000);

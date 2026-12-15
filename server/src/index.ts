@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { loadEnv } from './config/env.ts';
 import { connectToDatabase, databaseReady, disconnectFromDatabase } from './db/mongo.ts';
-import { startInstance, type Instance } from './instance.ts';
+import { createInstance, type Instance } from './instance.ts';
 import { errorMeta, logger } from './logger.ts';
 import { LeaseKeeper, MongoLeaseStore } from './rooms/lease.ts';
 import { MemoryRoomRepository, MongoRoomRepository, type RoomRepository } from './rooms/persistence.ts';
@@ -25,9 +25,10 @@ async function main(): Promise<void> {
     }, SHUTDOWN_TIMEOUT_MS);
     force.unref();
     try {
+      // The instance handles every state itself: waiting for the lease, restoring, serving.
       if (instance) await instance.shutdown({ reason, persist });
       else {
-        // Still starting (e.g. waiting for the lease): nothing to save.
+        // Not listening yet (connecting to the database): nothing to save or close.
         logger.info('server.stopping', { reason, started: false });
         lease?.cancel();
         await lease?.release();
@@ -63,12 +64,23 @@ async function main(): Promise<void> {
     repo = new MemoryRoomRepository();
   }
 
-  instance = await startInstance(env, {
+  if (shuttingDown) return; // a signal arrived while connecting; don't open a port now
+
+  // Listens at once (the platform's port scan and /health pass), then waits for the
+  // lease in the background and only serves games once it owns it.
+  instance = await createInstance(env, {
     repo,
     lease,
     ready: databaseReady,
     persistence: env.MONGODB_URI ? 'mongodb' : 'memory',
   });
+  if (shuttingDown) {
+    // A signal arrived while the port was opening: the running shutdown saw no instance yet.
+    await instance.shutdown({ reason: 'shutdown during startup', persist: false });
+    return;
+  }
+  // Startup failure has already closed HTTP and released the lease; exit so the host restarts us.
+  instance.ready.catch(() => void shutdown('startup failed', 1, false));
 }
 
 main().catch((error: unknown) => {

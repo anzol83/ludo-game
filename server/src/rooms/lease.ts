@@ -159,7 +159,7 @@ export class LeaseKeeper {
             owner: this.owner,
             holder: holder?.owner ?? null,
             expiresInMs: holder ? holder.expiresAt - Date.now() : null,
-            hint: 'Another game server instance is running. This one starts when it stops (or its lease expires).',
+            hint: 'Another game server instance holds the lease. This one answers /health but refuses players until that instance stops (or its lease expires).',
           });
         }
       } catch (error) {

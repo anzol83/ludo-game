@@ -17,8 +17,10 @@ export interface RunningServer {
 }
 
 export interface StartOptions extends SocketServerOptions {
-  /** Readiness check for /ready (e.g. database connected). */
+  /** Readiness check for /ready (e.g. database connected and game ready). */
   ready?: () => boolean;
+  /** Game-serving state for /health and /ready. */
+  gameState?: () => string;
 }
 
 /** Builds and starts HTTP + Socket.IO. Used by the entrypoint and by tests (port 0). */
@@ -32,6 +34,7 @@ export async function startServer(
     trustProxy: env.TRUST_PROXY ?? 0,
     stats: () => ({ rooms: socketHandle?.rooms.size ?? 0, connections: socketHandle?.connections() ?? 0 }),
     ...(options.ready ? { ready: options.ready } : {}),
+    ...(options.gameState ? { gameState: options.gameState } : {}),
   });
   const http = createServer(app);
   socketHandle = createSocketServer(http, env.CLIENT_ORIGIN, options);
@@ -43,6 +46,10 @@ export async function startServer(
       http.off('error', reject);
       resolve();
     });
+  }).catch((error: unknown) => {
+    // Never leave a half-built server behind (sweep timer, engine) if listen fails.
+    void io.close();
+    throw error;
   });
 
   const address = http.address();

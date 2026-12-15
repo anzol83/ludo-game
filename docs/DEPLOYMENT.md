@@ -206,7 +206,7 @@ server URL you choose. Once your server domain is final, tighten it to
 | --- | --- | --- | --- |
 | `NODE_ENV` | yes | `development` | `production`. This turns on strict checks: `MONGODB_URI` is required, origins must be https, connections with no Origin header are refused, and logs are JSON. |
 | `PORT` | no | `3001` | Usually injected by the host. |
-| `CLIENT_ORIGIN` | yes | `http://localhost:5173` | Comma-separated **origins** (scheme + host, no path, no trailing slash). They're used for CORS *and* checked on the WebSocket handshake. One `*` is allowed inside a hostname label only. |
+| `CLIENT_ORIGIN` | yes | none in production (startup fails without it); `http://localhost:5173` in development | Comma-separated **origins** (scheme + host, no path). Spaces, wrapping quotes, trailing slashes and upper case are normalized away. The server logs the effective list as `allowedOrigins` in `server.listening` at every start. They're used for CORS *and* checked on the WebSocket handshake. One `*` is allowed inside a hostname label only. |
 | `MONGODB_URI` | in production | — | The Atlas connection string, including the database name. In production the server won't start without it, and exits if Atlas can't be reached at boot, so the host restarts it and you see the error. |
 | `TRUST_PROXY` | behind a proxy | `0` | Number of proxies in front of the server: `1` on Render, Railway and Fly. Verify it with `GET /ip` (see "Behind the host's proxy"). `true`/`false` still work and mean `1`/`0`. |
 | `TURN_TIMEOUT_MS` | no | `20000` | Time for each decision (roll, then move) before the turn is skipped, for every player, connected or not; it starts after a 3 s animation grace. Range 1000–120000. `AWAY_TURN_MS` is the old name and still works. |
@@ -239,7 +239,7 @@ put secrets there.
 | Endpoint | Use |
 | --- | --- |
 | `GET /health` | Liveness, for the host's health check. Always 200 while the process is serving. Returns `status`, `version`, `uptimeSeconds`, `database` (`connected`, `disconnected` or `disabled`), the number of live `rooms` and the number of open `connections`. |
-| `GET /ready` | Readiness. Returns 503 while MongoDB is unreachable. Point an uptime monitor such as UptimeRobot or Better Stack at it. |
+| `GET /ready` | Readiness: 200 only when MongoDB is connected **and** this instance serves games (owns the lease, rooms restored). 503 otherwise, including while a new instance waits for the lease during a deploy. Returns `ready`, `database` and `game` (`waiting_for_lease`, `restoring`, `ready`, `stopping`, `failed`). Point an uptime monitor at it, not the host's health check. |
 | `GET /ip` | Your own IP as the rate limits see it, for checking `TRUST_PROXY`. |
 
 Useful log events (JSON `msg` field):
@@ -249,7 +249,7 @@ Useful log events (JSON `msg` field):
 - `server.stats` (every 5 minutes)
 - `room.created`, `room.started`, `game.finished` and `room.expired`
 - `turn.timed_out` (with `away: true` for an Away player's quick skip) and `game.ended` (with `reason`)
-- `socket.origin_rejected`, which usually means `CLIENT_ORIGIN` is missing a domain
+- `socket.origin_rejected` (with the rejected `origin` and the `allowedOrigins` in force), which usually means `CLIENT_ORIGIN` is missing a domain
 - `persistence.failing` (once, when saving starts to fail), `persistence.still_failing` (at most once a minute while it lasts, with counts and the last error) and `persistence.recovered`. Saves are retried per room with exponential backoff (2 s doubling to 60 s, with jitter)
 - `rooms.restored` at boot (`restored`, `migrated`, `skipped`), and `room.restore_skipped` for each stored room that failed validation (left in the database to expire)
 - `db.disconnected` and `db.reconnected`
@@ -291,11 +291,20 @@ lease document in MongoDB (`leases` collection, `_id: "game-server"`). A process
 loads rooms and serves players while it holds the lease, and renews it every 5 s
 (20 s expiry).
 
-- If deploys ever do overlap (a missing disk or volume, a second instance started by
-  hand, `numInstances` raised), the new process logs `lease.waiting` and stays down
-  until the old one stops. Nothing diverges. On Render, a deploy that waits this way
-  never becomes healthy and is cancelled after 15 minutes, with the old instance
-  still serving. That's safe, but it means the disk is missing.
+- A process opens its port and answers `/health` **at once** (`server.listening`, with
+  the `allowedOrigins` it enforces), then waits for the lease. Until it holds the lease
+  and has restored rooms it refuses every game connection ("Server is starting") and
+  every room request, `/ready` returns 503, and `/health` reports `"game":"waiting_for_lease"`.
+  Clients simply retry. `server.started` is logged when it begins serving games.
+- If deploys overlap (no disk on Render, a second instance started by hand), the new
+  process logs `lease.waiting` but still passes the health check, so the platform
+  goes on: on Render it routes new requests to the new instance and sends SIGTERM to
+  the old one about a minute later. The old instance keeps its existing players until
+  then, saves, releases the lease, and the new one takes over within ~2 s. New
+  connections made during that minute are refused and retried. Nothing diverges.
+- Keep the health check on `/health`, never `/ready`: a replacement is never ready
+  while the old instance holds the lease, so a `/ready` health check would hang every
+  overlapping deploy.
 - A process that finds another holds its lease (`lease.lost`) stops at once
   **without** saving, so it can't overwrite the new owner's rooms.
 

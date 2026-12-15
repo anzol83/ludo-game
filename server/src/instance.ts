@@ -44,27 +44,51 @@ export interface ShutdownOptions {
   persist?: boolean;
 }
 
+/**
+ * What this instance may do right now:
+ *   waiting_for_lease — listening (health checks pass) but refusing game traffic,
+ *   restoring         — owns the lease, loading rooms,
+ *   ready             — serving games,
+ *   stopping / failed — shutting down.
+ */
+export type GameState = 'waiting_for_lease' | 'restoring' | 'ready' | 'stopping' | 'failed';
+
 export interface Instance {
   server: RunningServer;
   rooms: RoomService;
   persistence: RoomPersistence;
-  restoredRooms: number;
+  /** Current game-serving state. */
+  readonly state: GameState;
+  /** Rooms restored from the database (0 until restored). */
+  readonly restoredRooms: number;
   /** Stored rooms that failed validation and were left out. */
-  skippedRooms: number;
-  /** Graceful, ordered shutdown. Safe to call more than once. */
+  readonly skippedRooms: number;
+  /**
+   * Settles when startup finishes: true once serving games, false if shutdown
+   * came first. Rejects if startup failed — by then HTTP is closed and the
+   * lease released.
+   */
+  ready: Promise<boolean>;
+  /** Graceful, ordered shutdown. Safe in any state and safe to call more than once. */
   shutdown: (options: ShutdownOptions) => Promise<void>;
 }
 
 /**
  * Boots one game server instance:
- *   1. wait for the single-writer lease (another instance may still be running),
- *   2. load every saved room,
- *   3. start HTTP + Socket.IO and re-arm turn timers.
- * Rooms are only ever loaded by the lease holder, so two instances can never
- * accept moves for the same room independently.
+ *   1. start HTTP + Socket.IO at once, so the platform sees an open port and a
+ *      passing /health — but refuse game connections and requests,
+ *   2. wait for the single-writer lease (the previous instance may still be
+ *      serving its players until it is told to stop),
+ *   3. load every saved room, re-arm turn timers, and only then accept players.
+ * Rooms are only ever loaded or changed by the lease holder, so two instances
+ * can never accept moves for the same room independently.
+ *
+ * Returns as soon as the server listens; `instance.ready` tracks the rest.
  */
-export async function startInstance(env: InstanceEnv, deps: InstanceDeps): Promise<Instance | null> {
-  if (deps.lease && !(await deps.lease.acquire())) return null; // cancelled while waiting
+export async function createInstance(env: InstanceEnv, deps: InstanceDeps): Promise<Instance> {
+  let state: GameState = 'waiting_for_lease';
+  let restoredRooms = 0;
+  let skippedRooms = 0;
 
   let persistence: RoomPersistence | null = null;
   const rooms = new RoomService({
@@ -73,66 +97,110 @@ export async function startInstance(env: InstanceEnv, deps: InstanceDeps): Promi
     onChange: (code) => persistence?.changed(code),
     onDelete: (code) => persistence?.deleted(code),
   });
-  persistence = new RoomPersistence(deps.repo, (code) => rooms.exportRoom(code), {
+  const store = new RoomPersistence(deps.repo, (code) => rooms.exportRoom(code), {
     ttlMs: ROOM_IDLE_TTL_MS,
     ...(deps.saveDebounceMs !== undefined ? { debounceMs: deps.saveDebounceMs } : {}),
   });
-  // Each stored room is validated and restored on its own; bad ones are skipped, not fatal.
-  const report = restoreRooms(rooms, await deps.repo.loadAll());
+  persistence = store;
 
-  const server = await startServer(env, {
-    rooms,
-    ...(deps.ready ? { ready: deps.ready } : {}),
-    security: {
-      allowMissingOrigin: env.NODE_ENV !== 'production',
-      trustProxy: env.TRUST_PROXY,
-      maxConnectionsPerIp: env.MAX_CONNECTIONS_PER_IP,
-      roomCreatesPerIp: env.ROOM_CREATES_PER_IP,
-      maxRooms: env.MAX_ROOMS,
-    },
-  });
-  server.resumeRooms();
+  let server: RunningServer;
+  try {
+    server = await startServer(env, {
+      rooms,
+      acceptingGames: () => state === 'ready',
+      ready: () => state === 'ready' && (deps.ready ? deps.ready() : true),
+      gameState: () => state,
+      security: {
+        allowMissingOrigin: env.NODE_ENV !== 'production',
+        trustProxy: env.TRUST_PROXY,
+        maxConnectionsPerIp: env.MAX_CONNECTIONS_PER_IP,
+        roomCreatesPerIp: env.ROOM_CREATES_PER_IP,
+        maxRooms: env.MAX_ROOMS,
+      },
+    });
+  } catch (error) {
+    store.close();
+    throw error; // nothing listens and the lease was never requested
+  }
 
-  logger.info('server.started', {
+  // Logged before the lease wait, so every instance shows the origins it actually enforces.
+  logger.info('server.listening', {
     version: APP_VERSION,
     env: env.NODE_ENV,
     port: server.port,
-    origins: env.CLIENT_ORIGIN,
+    allowedOrigins: env.CLIENT_ORIGIN,
     persistence: deps.persistence,
-    restoredRooms: report.restored,
-    skippedRooms: report.skipped.length,
-    lease: deps.lease?.owner ?? null,
+    state,
   });
 
   const stats = setInterval(() => {
     const memory = process.memoryUsage();
     logger.info('server.stats', {
+      state,
       rooms: rooms.size,
       connections: server.io.engine.clientsCount,
       rssMb: Math.round(memory.rss / 1_048_576),
       heapMb: Math.round(memory.heapUsed / 1_048_576),
-      persistenceFailures: persistence.failures,
+      persistenceFailures: store.failures,
     });
   }, STATS_INTERVAL_MS);
   stats.unref();
 
+  let stopRequested = false;
+  let restored = false; // rooms in memory are the lease holder's, complete copy
+
+  const startup = (async (): Promise<boolean> => {
+    if (deps.lease && !(await deps.lease.acquire())) return false; // cancelled while waiting
+    if (stopRequested) return false; // acquired in the same moment shutdown began; shutdown releases it
+    state = 'restoring';
+    // Each stored room is validated and restored on its own; bad ones are skipped, not fatal.
+    const report = restoreRooms(rooms, await deps.repo.loadAll());
+    restoredRooms = report.restored;
+    skippedRooms = report.skipped.length;
+    restored = true;
+    if (stopRequested) return false;
+    server.resumeRooms();
+    state = 'ready';
+    logger.info('server.started', {
+      version: APP_VERSION,
+      env: env.NODE_ENV,
+      port: server.port,
+      origins: env.CLIENT_ORIGIN,
+      persistence: deps.persistence,
+      restoredRooms,
+      skippedRooms,
+      lease: deps.lease?.owner ?? null,
+    });
+    return true;
+  })();
+
   let stopping: Promise<void> | null = null;
-  const shutdown = ({ reason, persist = true }: ShutdownOptions): Promise<void> => {
+  const stop = (reason: string, persist: boolean, failed: boolean): Promise<void> => {
     stopping ??= (async () => {
-      logger.info('server.stopping', { reason, persist });
+      const wasReady = state === 'ready';
+      logger.info('server.stopping', { reason, persist, state });
+      stopRequested = true;
+      state = failed ? 'failed' : 'stopping';
       clearInterval(stats);
       // 1. Freeze: no new connections, no more requests, no timers. Room state is now final.
       server.drain();
-      // 2. Save it while players are still connected (they'll resume from exactly this).
-      if (persist) {
+      // Stop waiting for the lease, and let any restore in flight finish, so nothing races the steps below.
+      deps.lease?.cancel();
+      await startup.catch(() => undefined);
+      // 2. Save while players are still connected (they'll resume from exactly this) —
+      //    only rooms this instance owns: never a partial copy, never without the lease.
+      const owns = restored && (deps.lease ? deps.lease.isHeld : true);
+      if (persist && owns) {
         try {
-          await persistence.flush();
-          logger.info('server.rooms_saved', { rooms: rooms.size, failures: persistence.failures });
+          await store.flush();
+          logger.info('server.rooms_saved', { rooms: rooms.size, failures: store.failures });
         } catch (error) {
           logger.error('server.save_failed', errorMeta(error));
         }
+      } else if (persist && !wasReady) {
+        logger.info('server.rooms_not_saved', { reason: 'instance never served games' });
       }
-      persistence.close();
+      store.close();
       // 3. Hand over: the next instance may load the rooms from here on.
       await deps.lease?.release();
       // 4. Only now drop the connections; clients reconnect to the next instance.
@@ -141,5 +209,41 @@ export async function startInstance(env: InstanceEnv, deps: InstanceDeps): Promi
     return stopping;
   };
 
-  return { server, rooms, persistence, restoredRooms: report.restored, skippedRooms: report.skipped.length, shutdown };
+  // Startup failure (e.g. the database fails while loading rooms): release and close everything.
+  const ready = startup.catch(async (error: unknown) => {
+    logger.error('server.start_failed', errorMeta(error));
+    await stop('startup failed', false, true).catch((closeError: unknown) =>
+      logger.error('server.shutdown_failed', errorMeta(closeError)),
+    );
+    throw error;
+  });
+  ready.catch(() => undefined); // callers that only call shutdown() mustn't see an unhandled rejection
+
+  return {
+    server,
+    rooms,
+    persistence: store,
+    get state() {
+      return state;
+    },
+    get restoredRooms() {
+      return restoredRooms;
+    },
+    get skippedRooms() {
+      return skippedRooms;
+    },
+    ready,
+    shutdown: ({ reason, persist = true }) => stop(reason, persist, false),
+  };
+}
+
+/**
+ * Starts an instance and waits until it serves games. Resolves null if it was
+ * shut down (or the lease wait cancelled) first — the server is closed by then.
+ */
+export async function startInstance(env: InstanceEnv, deps: InstanceDeps): Promise<Instance | null> {
+  const instance = await createInstance(env, deps);
+  if (await instance.ready) return instance;
+  await instance.shutdown({ reason: 'startup cancelled', persist: false });
+  return null;
 }
