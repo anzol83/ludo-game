@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { useCallback, useMemo, useState } from 'react';
 import { BOARD_UNITS, toPoint } from '../lib/geometry.ts';
 import { placeTokens } from '../lib/layout.ts';
+import { viewPoint, type QuarterTurns } from '../lib/orientation.ts';
 import { COLOR_LABEL, colorVar } from '../lib/players.ts';
 import type { CaptureFx, TokenMotion } from '../store/localGameStore.ts';
 import { HomeCentre, HomeLanes, TrackSquares, Yards } from './BoardSquares.tsx';
@@ -18,6 +19,8 @@ interface LudoBoardProps {
   motion: TokenMotion | null;
   capture: CaptureFx | null;
   onMove: (token: number) => void;
+  /** Player-relative view: quarter turns that put the viewer's yard bottom-left (0 = unrotated). */
+  turns?: QuarterTurns;
 }
 
 function describe(move: Move): string {
@@ -31,14 +34,16 @@ function describe(move: Move): string {
  * The whole board as one responsive SVG (viewBox = 15 × 15 cells). Purely a
  * view of engine state: legal moves come from the engine, never computed here.
  */
-export function LudoBoard({ game, activeColor, interactive, motion: tokenMotion, capture, onMove }: LudoBoardProps) {
+export function LudoBoard({ game, activeColor, interactive, motion: tokenMotion, capture, onMove, turns = 0 }: LudoBoardProps) {
   // Preview is tied to a game version so a stale hover never points at a new turn's move.
   const [preview, setPreviewState] = useState<{ token: number; version: number } | null>(null);
   const setPreview = useCallback(
     (token: number | null) => setPreviewState(token === null ? null : { token, version: game.version }),
     [game.version],
   );
-  const placements = useMemo(() => placeTokens(game), [game]);
+  const placements = useMemo(() => placeTokens(game, turns), [game, turns]);
+  // Stores keep paths in board units; the view turns them like everything else.
+  const motionPath = useMemo(() => tokenMotion?.path.map((p) => viewPoint(p, turns)) ?? null, [tokenMotion, turns]);
 
   const active = game.turn.color;
   const legal = useMemo(() => (interactive ? currentLegalMoves(game) : []), [game, interactive]);
@@ -57,7 +62,7 @@ export function LudoBoard({ game, activeColor, interactive, motion: tokenMotion,
   );
 
   const previewMove = preview?.version === game.version ? legalByToken.get(preview.token) : undefined;
-  const previewPoint = previewMove ? toPoint(coordOf(active, previewMove.token, previewMove.to)) : null;
+  const previewPoint = previewMove ? viewPoint(toPoint(coordOf(active, previewMove.token, previewMove.to)), turns) : null;
 
   return (
     <svg
@@ -67,10 +72,10 @@ export function LudoBoard({ game, activeColor, interactive, motion: tokenMotion,
       aria-label={`Ludo board. ${COLOR_LABEL[activeColor]} to play.`}
     >
       <rect x={0} y={0} width={BOARD_UNITS} height={BOARD_UNITS} rx={0.6} fill="var(--color-paper-deep)" />
-      <Yards active={game.turn.phase === 'finished' ? null : activeColor} />
-      <TrackSquares />
-      <HomeLanes />
-      <HomeCentre />
+      <Yards active={game.turn.phase === 'finished' ? null : activeColor} turns={turns} />
+      <TrackSquares turns={turns} />
+      <HomeLanes turns={turns} />
+      <HomeCentre turns={turns} />
 
       {previewPoint && (
         <motion.circle
@@ -99,7 +104,7 @@ export function LudoBoard({ game, activeColor, interactive, motion: tokenMotion,
             token={token}
             point={point}
             scale={scale}
-            path={isMoving ? tokenMotion.path : null}
+            path={isMoving ? motionPath : null}
             motionId={isMoving ? tokenMotion.id : null}
             durationMs={isMoving ? tokenMotion.durationMs : 0}
             captureDelayMs={captured.has(key) && capture ? capture.delayMs : null}
@@ -112,7 +117,7 @@ export function LudoBoard({ game, activeColor, interactive, motion: tokenMotion,
         );
       })}
 
-      {capture && <CaptureBurst key={capture.id} at={capture.at} color={capture.color} delayMs={capture.delayMs} />}
+      {capture && <CaptureBurst key={capture.id} at={viewPoint(capture.at, turns)} color={capture.color} delayMs={capture.delayMs} />}
     </svg>
   );
 }

@@ -51,13 +51,40 @@ with sync_playwright() as pw:
     def seat_of(page, code):
         return (json.loads(page.evaluate("localStorage.getItem('ludo:seats') || '{}'")).get(code) or {}).get('sessionToken')
 
+    # Each player sees the board turned so their own yard is bottom-left, so raw screen
+    # positions differ between devices by design. Compare what is drawn after undoing each
+    # viewer's turn (in whole cells), plus the authoritative game state itself.
+    TURNS = {'red': 3, 'green': 2, 'yellow': 1, 'blue': 0}
     def board(page):
-        return page.eval_on_selector_all('[data-token]', 'els => els.map(e => e.getAttribute("data-token") + "@" + (e.style.transform || e.getAttribute("transform") || "")).sort().join("|")')
+        drawn = page.evaluate("""() => {
+            const svg = document.querySelector('svg[aria-label^="Ludo board"]');
+            if (!svg) return null;
+            const b = svg.getBoundingClientRect();
+            return [...document.querySelectorAll('[data-token]')].map(e => {
+                const r = e.getBoundingClientRect();
+                return [e.getAttribute('data-token'), (r.x + r.width / 2 - b.x) / b.width * 15, (r.y + r.height / 2 - b.y) / b.height * 15];
+            });
+        }""")
+        state = page.evaluate("() => { const s = window.__ludoOnline.getState(); return { my: s.myColor, players: s.game && s.game.players }; }")
+        if drawn is None or state['players'] is None:
+            return None
+        points = {}
+        for key, x, y in drawn:
+            for _ in range((4 - TURNS.get(state['my'], 0)) % 4):
+                x, y = 15 - y, x
+            points[key] = (x, y)
+        return (json.dumps(state['players'], sort_keys=True), points)
+
+    def same_board(x, y):
+        """Same game state, and every token drawn on the same spot (within a stack's fan-out; a cell is 1 unit)."""
+        if x is None or y is None or x[0] != y[0] or x[1].keys() != y[1].keys():
+            return False
+        return all(abs(x[1][k][0] - y[1][k][0]) < 0.7 and abs(x[1][k][1] - y[1][k][1]) < 0.7 for k in x[1])
 
     def boards_agree(a, b, timeout=15):
         end = time.time() + timeout
         while time.time() < end:
-            if board(a) == board(b): return True
+            if same_board(board(a), board(b)): return True
             time.sleep(0.4)
         return False
 

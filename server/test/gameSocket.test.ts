@@ -239,8 +239,11 @@ describe('multiplayer over Socket.IO', () => {
     forced.push(4, 4);
     ok(await cat.socket.emitWithAck('game:roll', { round: 1, version: latest(cat).version }));
     await until(() => latest(cat).turn.color === 'red', 'turn to pass to red');
-    ok(await ana.socket.emitWithAck('game:roll', { round: 1, version: latest(cat).version }));
-    ok(await ana.socket.emitWithAck('game:move', { round: 1, version: latest(cat).version + 1, token: 0 }));
+    // Move at the version the server returned for Ana's own roll. Cat's copy can't be used here:
+    // the roll is broadcast to Cat before it is acknowledged to Ana, on another socket, so Cat may
+    // already be one version ahead when Ana's ack arrives (+1 would then be two ahead → STALE_STATE).
+    const anaRoll = ok(await ana.socket.emitWithAck('game:roll', { round: 1, version: latest(cat).version }));
+    ok(await ana.socket.emitWithAck('game:move', { round: 1, version: anaRoll.game.version, token: 0 }));
     await until(() => latest(cat).turn.color === 'green', 'Ben’s turn');
     forced.push(3);
     const benRoll = ok(await again.emitWithAck('game:roll', { round: 1, version: latest(cat).version }));

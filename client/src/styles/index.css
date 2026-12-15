@@ -3,10 +3,21 @@
 @import '@fontsource-variable/nunito';
 
 /*
- * Phones held sideways: too short to stack seats, board and dice. The game
- * screen switches to two columns (board left, controls right) only here.
+ * Two-column game table (board left, seats/dice/status right):
+ *   - phones held sideways, too short to stack seats, board and dice;
+ *   - wide desktop windows, where a single stacked column leaves most of the
+ *     screen empty and pushes the dice far below the board.
+ * `wide` only widens that table on desktops.
  */
-@custom-variant short-landscape (@media (orientation: landscape) and (max-height: 500px));
+@custom-variant side-panel {
+  @media (orientation: landscape) and (max-height: 500px) {
+    @slot;
+  }
+  @media (min-width: 1100px) and (min-height: 600px) and (min-aspect-ratio: 5/4) {
+    @slot;
+  }
+}
+@custom-variant wide (@media (min-width: 1100px) and (min-height: 600px) and (min-aspect-ratio: 5/4));
 
 /*
  * Design tokens. Every colour/typeface in the UI comes from here so the

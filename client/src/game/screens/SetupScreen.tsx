@@ -7,6 +7,7 @@ import { sound } from '../../audio/index.ts';
 import { Button } from '../../components/Button.tsx';
 import { AVATARS, COLOR_LABEL, DEFAULT_AVATAR, colorVar, type LocalPlayer } from '../lib/players.ts';
 import { BackIcon } from './icons.tsx';
+import { Avatar } from '../players/Avatar.tsx';
 
 type Count = 2 | 3 | 4;
 const COUNTS: readonly Count[] = [2, 3, 4];
@@ -108,7 +109,7 @@ export function SetupScreen({ initial, onStart }: SetupScreenProps) {
               className="grid size-12 shrink-0 place-items-center rounded-full text-2xl transition-transform active:scale-90"
               style={{ background: colorVar(color, 'soft'), boxShadow: `inset 0 0 0 3px ${colorVar(color)}` }}
             >
-              {avatars[color]}
+              <Avatar id={avatars[color]} className="size-[88%]" />
             </button>
             <label className="min-w-0 flex-1">
               <span className="block text-xs font-extrabold uppercase tracking-wider" style={{ color: colorVar(color, 'deep') }}>

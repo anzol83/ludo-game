@@ -9,6 +9,7 @@ OUT = os.environ.get('E2E_SHOTS', '/tmp/ludo-e2e-shots'); pathlib.Path(OUT).mkdi
 VERCEL = json.load(open(pathlib.Path(__file__).resolve().parent.parent / 'vercel.json'))
 CSP = next(h['value'] for rule in VERCEL['headers'] for h in rule['headers'] if h['key'] == 'Content-Security-Policy')
 CSP = CSP.replace("connect-src 'self' https: wss:", f"connect-src 'self' https: wss: http://{SERVER} ws://{SERVER}")
+REFERRER_POLICY = next(h['value'] for rule in VERCEL['headers'] for h in rule['headers'] if h['key'] == 'Referrer-Policy')
 
 results = []
 def check(name, ok, detail=''):
@@ -25,9 +26,12 @@ with sync_playwright() as pw:
         # Serve every HTML document with the production CSP.
         def add_csp(route):
             response = route.fetch()
-            headers = {**response.headers, 'content-security-policy': CSP}
+            headers = {**response.headers, 'content-security-policy': CSP, 'referrer-policy': REFERRER_POLICY}
             route.fulfill(response=response, headers=headers)
         ctx.route(re.compile(r'^http://localhost:4173/(?!assets/|audio/|.*\.(png|jpg|svg|txt|webmanifest)$).*'), add_csp)
+        # Vercel Web Analytics loads /_vercel/insights/script.js, which only exists on Vercel;
+        # stand in for it with an empty script (same origin, so the CSP still applies).
+        ctx.route('**/_vercel/insights/script.js', lambda route: route.fulfill(status=200, content_type='application/javascript', body=''))
         ctx.add_init_script("document.addEventListener('securitypolicyviolation', e => console.error('CSP violation: ' + e.violatedDirective + ' ' + e.blockedURI + ' ' + e.sourceFile + ':' + e.lineNumber + ':' + e.columnNumber))")
         p = ctx.new_page()
         p.on('console', lambda m: (violations if 'CSP violation' in m.text else errors).append(m.text) if m.type == 'error' else None)
@@ -76,8 +80,27 @@ with sync_playwright() as pw:
     for pg in (ana, ben): pg.wait_for_selector('[data-testid=dice]', timeout=8000)
     check('page titles name the room', f'Room {code}' in ben.title())
 
+    # Each player sees the board turned so their own yard is bottom-left, so raw screen
+    # positions differ by design: undo the viewer's turn (their card says "You"), then compare.
+    TURNS = {'red': 3, 'green': 2, 'yellow': 1, 'blue': 0}
     def board(pg):
-        return pg.eval_on_selector_all('[data-token]', 'els => els.map(e => e.getAttribute("data-token") + "@" + (e.style.transform || e.getAttribute("transform") || "")).sort().join("|")')
+        me = pg.locator('[data-player]', has_text='You').first.get_attribute('data-player')
+        drawn = pg.evaluate("""() => {
+            const b = document.querySelector('svg[aria-label^="Ludo board"]').getBoundingClientRect();
+            return [...document.querySelectorAll('[data-token]')].map(e => {
+                const r = e.getBoundingClientRect();
+                return [e.getAttribute('data-token'), (r.x + r.width / 2 - b.x) / b.width * 15, (r.y + r.height / 2 - b.y) / b.height * 15];
+            });
+        }""")
+        points = {}
+        for key, x, y in drawn:
+            for _ in range((4 - TURNS.get(me, 0)) % 4):
+                x, y = 15 - y, x
+            points[key] = (x, y)
+        return points
+    def same(x, y):
+        """Every token on the same spot, within a stack's fan-out (a cell is 1 unit)."""
+        return x.keys() == y.keys() and all(abs(x[k][0] - y[k][0]) < 0.7 and abs(x[k][1] - y[k][1]) < 0.7 for k in x)
     def idle(pg):
         return pg.get_by_test_id('status').inner_text()
     def settle(timeout=12):
@@ -85,7 +108,7 @@ with sync_playwright() as pw:
         last = None
         while time.time() < end:
             snap = (board(ana), board(ben))
-            if snap[0] == snap[1] and snap == last and 'rolling' not in idle(ana) and 'moving' not in idle(ana) and 'rolling' not in idle(ben) and 'moving' not in idle(ben):
+            if same(*snap) and last is not None and same(snap[0], last[0]) and same(snap[1], last[1]) and 'rolling' not in idle(ana) and 'moving' not in idle(ana) and 'rolling' not in idle(ben) and 'moving' not in idle(ben):
                 return True
             last = snap; time.sleep(0.4)
         return False
@@ -112,7 +135,7 @@ with sync_playwright() as pw:
 
     # Refresh mid-game
     before = board(ana); ben.reload(); ben.wait_for_selector('[data-testid=dice]', timeout=10000); time.sleep(1.5)
-    check('refresh mid-game resumes the same seat and board', settle() and board(ben) == board(ana))
+    check('refresh mid-game resumes the same seat and board', settle() and same(board(ben), board(ana)))
 
     # Network drop and recovery
     bctx.set_offline(True)
@@ -124,6 +147,16 @@ with sync_playwright() as pw:
 
     # Audio assets load under the CSP
     check('audio files load under the production CSP', not any('media' in v or 'connect' in v for v in violations))
+
+    # Room codes are join keys: they must never reach analytics, by URL or by referrer.
+    rctx, rp = guest()
+    rp.goto(f'{SITE}/room/ABC123?invite=1#seat'); rp.wait_for_timeout(1000)
+    sent = rp.evaluate("() => { const q = (window.vaq || []).find(e => e[0] === 'beforeSend'); return q ? q[1]({ type: 'pageview', url: location.href }).url : null; }")
+    check('analytics hook reports room pages without the code, query or fragment', sent == f'{SITE}/room/[code]', str(sent))
+    rp.evaluate("() => { location.href = '/'; }"); rp.wait_for_load_state(); rp.wait_for_timeout(500)
+    referrer = rp.evaluate('document.referrer')
+    check('a full page load from a room leaks no room path in document.referrer', '/room/' not in referrer, referrer)
+    rctx.close()
 
     # Leave
     ben.get_by_role('button', name='Leave game').click(); ben.get_by_role('button', name='Leave', exact=True).click()

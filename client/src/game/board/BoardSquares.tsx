@@ -10,7 +10,9 @@ import {
 } from '@ludo/shared';
 import { memo } from 'react';
 import { BOARD_MID, pointsAttr, rotatePoint, toPoint, type Point } from '../lib/geometry.ts';
+import { viewPoint, type QuarterTurns } from '../lib/orientation.ts';
 import { colorVar } from '../lib/players.ts';
+import { markPath } from '../players/marks.tsx';
 
 const CELL_INSET = 0.035;
 
@@ -46,11 +48,11 @@ function Cell({ at, fill, stroke = 'var(--color-line)' }: { at: Point; fill: str
 }
 
 /** The 52 shared squares. Start squares take their colour; all safe squares carry a star. */
-export const TrackSquares = memo(function TrackSquares() {
+export const TrackSquares = memo(function TrackSquares({ turns }: { turns: QuarterTurns }) {
   return (
     <g>
       {TRACK_COORDS.map((coord, index) => {
-        const at = toPoint(coord);
+        const at = viewPoint(toPoint(coord), turns);
         const startColor = START_COLOR_BY_INDEX.get(index);
         const safe = SAFE_TRACK_INDICES.has(index);
         return (
@@ -72,12 +74,12 @@ export const TrackSquares = memo(function TrackSquares() {
 });
 
 /** Each colour's private five-square run into the centre. */
-export const HomeLanes = memo(function HomeLanes() {
+export const HomeLanes = memo(function HomeLanes({ turns }: { turns: QuarterTurns }) {
   return (
     <g>
       {PLAYER_COLORS.map((color) =>
         HOME_LANE_COORDS[color].map((coord, i) => (
-          <Cell key={`${color}-${i}`} at={toPoint(coord)} fill={colorVar(color)} stroke="rgb(255 255 255 / 0.35)" />
+          <Cell key={`${color}-${i}`} at={viewPoint(toPoint(coord), turns)} fill={colorVar(color)} stroke="rgb(255 255 255 / 0.35)" />
         )),
       )}
     </g>
@@ -90,16 +92,16 @@ const RED_YARD: readonly Point[] = [
   { x: 6, y: 6 },
 ];
 
-function yardRect(color: PlayerColor) {
-  const [a, b] = RED_YARD.map((p) => rotatePoint(p, seatIndex(color))) as [Point, Point];
+function yardRect(color: PlayerColor, turns: QuarterTurns) {
+  const [a, b] = RED_YARD.map((p) => rotatePoint(p, seatIndex(color) + turns)) as [Point, Point];
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), size: Math.abs(a.x - b.x) };
 }
 
-export const Yards = memo(function Yards({ active }: { active: PlayerColor | null }) {
+export const Yards = memo(function Yards({ active, turns }: { active: PlayerColor | null; turns: QuarterTurns }) {
   return (
     <g>
       {PLAYER_COLORS.map((color) => {
-        const { x, y, size } = yardRect(color);
+        const { x, y, size } = yardRect(color, turns);
         const inset = 0.8;
         return (
           <g key={color}>
@@ -125,8 +127,14 @@ export const Yards = memo(function Yards({ active }: { active: PlayerColor | nul
                 className="yard-active"
               />
             )}
+            <path
+              d={markPath(color, 0.62)}
+              transform={`translate(${x + size / 2} ${y + size / 2})`}
+              fill={colorVar(color, 'soft')}
+              aria-hidden
+            />
             {YARD_SLOT_COORDS[color].map((slot, i) => {
-              const at = toPoint(slot);
+              const at = viewPoint(toPoint(slot), turns);
               return (
                 <circle key={i} cx={at.x} cy={at.y} r={0.52} fill={colorVar(color, 'soft')} stroke={colorVar(color)} strokeWidth={0.06} />
               );
@@ -146,13 +154,13 @@ const RED_TRIANGLE: readonly Point[] = [
 ];
 
 /** The finish: four triangles meeting in the middle, each on its lane's side. */
-export const HomeCentre = memo(function HomeCentre() {
+export const HomeCentre = memo(function HomeCentre({ turns }: { turns: QuarterTurns }) {
   return (
     <g>
       {PLAYER_COLORS.map((color) => (
         <polygon
           key={color}
-          points={pointsAttr(RED_TRIANGLE.map((p) => rotatePoint(p, seatIndex(color))))}
+          points={pointsAttr(RED_TRIANGLE.map((p) => rotatePoint(p, seatIndex(color) + turns)))}
           fill={colorVar(color)}
           stroke="var(--color-card)"
           strokeWidth={0.06}

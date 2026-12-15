@@ -74,7 +74,11 @@ export type GameEvent =
   | { readonly type: 'tokenReachedHome'; readonly color: PlayerColor; readonly token: number }
   | { readonly type: 'noLegalMoves'; readonly color: PlayerColor; readonly value: number }
   | { readonly type: 'turnForfeited'; readonly color: PlayerColor; readonly reason: 'threeSixes' }
-  | { readonly type: 'extraTurn'; readonly color: PlayerColor }
+  /**
+   * The same player rolls again — once, however many reasons apply. `reasons`
+   * lists every bonus that one move earned (a six, a capture, reaching home).
+   */
+  | { readonly type: 'extraTurn'; readonly color: PlayerColor; readonly reasons: readonly ExtraTurnReason[] }
   | { readonly type: 'turnPassed'; readonly from: PlayerColor; readonly to: PlayerColor }
   /**
    * The player lost this turn without playing it: they ran out of time
@@ -86,6 +90,9 @@ export type GameEvent =
   | { readonly type: 'gameWon'; readonly color: PlayerColor };
 
 export type SkipReason = 'timeout' | 'away' | 'left';
+
+/** Why a player rolls again. */
+export type ExtraTurnReason = 'six' | 'capture' | 'home';
 
 export type EngineErrorCode =
   | 'GAME_FINISHED'

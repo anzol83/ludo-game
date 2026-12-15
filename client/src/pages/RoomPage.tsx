@@ -13,6 +13,7 @@ import { OnlineGameScreen } from '../online/screens/OnlineGameScreen.tsx';
 import { LobbyScreen } from '../online/screens/LobbyScreen.tsx';
 import { RoomLoading, RoomMessage } from '../online/screens/RoomMessage.tsx';
 import { isRetryable, useRoom } from '../online/stores/roomStore.ts';
+import { Avatar } from '../game/players/Avatar.tsx';
 
 /** /room/:code — the invite link. Looks the room up, joins (or resumes), then shows the lobby. */
 export function RoomPage() {
@@ -160,7 +161,7 @@ export function RoomPage() {
                 className="grid size-9 place-items-center rounded-full border-2 border-paper text-lg"
                 style={{ background: colorVar(p.color, 'soft'), boxShadow: `inset 0 0 0 2px ${colorVar(p.color)}` }}
               >
-                {p.avatar}
+                <Avatar id={p.avatar} className="size-[88%]" />
               </span>
             ))}
           </div>

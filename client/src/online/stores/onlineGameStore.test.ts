@@ -116,7 +116,7 @@ describe('online game playback', () => {
     await vi.advanceTimersByTimeAsync(800);
     expect(store().motion?.color).toBe('green');
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(store().notice?.text).toBe('You captured Ana!');
+    expect(store().notice?.text).toBe('You captured Ana! Roll again!'); // a capture earns another roll
     expect(store().game?.players[0]?.tokens[0]).toEqual({ kind: 'yard' });
   });
 });

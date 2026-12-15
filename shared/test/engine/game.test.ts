@@ -444,7 +444,9 @@ describe('player counts', () => {
     });
     const { state: next } = rollAndMove(state, 2, 0);
     expect(tokensOf(next, 'blue')[0]).toEqual(yard);
-    expect(next.turn.color).toBe('blue');
+    expect(next.turn.color).toBe('green'); // the capture earns green one more roll
+    const { state: after } = rollAndMove(next, 2, 0); // a plain move…
+    expect(after.turn.color).toBe('blue'); // …passes straight to the only other seat
   });
 
   it('a full rotation of passes returns to the first player', () => {
@@ -506,5 +508,98 @@ describe('turn timeouts and forfeits', () => {
     expect(forfeitGame(done.state, 'yellow', 'red')).toMatchObject({ ok: false, error: { code: 'GAME_FINISHED' } });
     expect(forfeitGame(start, 'green', 'red').ok).toBe(false);
     expect(forfeitGame(start, 'red', 'red').ok).toBe(false);
+  });
+});
+
+describe('bonus rolls (six, capture, reaching home)', () => {
+  const extra = (events: readonly { type: string }[]) => events.filter((e) => e.type === 'extraTurn');
+
+  it('a capture with a non-six earns exactly one extra roll and keeps the streak at zero', () => {
+    const state = setup({ tokens: { red: [track(1)], green: [track(progressAt('green', 4))] } });
+    const { state: next, events } = rollAndMove(state, 3, 0);
+    expect(extra(events)).toEqual([{ type: 'extraTurn', color: 'red', reasons: ['capture'] }]);
+    expect(next.turn).toEqual({ color: 'red', phase: 'awaitingRoll', dice: null, consecutiveSixes: 0 });
+  });
+
+  it('reaching home with a non-six earns exactly one extra roll', () => {
+    const state = setup({ tokens: { red: [lane(2), track(3)] } });
+    const { state: next, events } = rollAndMove(state, 4, 0);
+    expect(tokensOf(next, 'red')[0]).toEqual(home);
+    expect(extra(events)).toEqual([{ type: 'extraTurn', color: 'red', reasons: ['home'] }]);
+    expect(next.turn).toMatchObject({ color: 'red', phase: 'awaitingRoll', consecutiveSixes: 0 });
+  });
+
+  it('six + capture grants one roll, not two, and the streak counts only the six', () => {
+    const state = setup({ tokens: { red: [track(1)], yellow: [track(progressAt('yellow', 7))] } });
+    const { state: next, events } = rollAndMove(state, 6, 0);
+    expect(extra(events)).toEqual([{ type: 'extraTurn', color: 'red', reasons: ['six', 'capture'] }]);
+    expect(next.turn).toEqual({ color: 'red', phase: 'awaitingRoll', dice: null, consecutiveSixes: 1 });
+    // One roll only: after it, a plain non-six move passes the turn.
+    const { state: after } = rollAndMove(next, 2, 0);
+    expect(after.turn.color).toBe('green');
+  });
+
+  it('six + reaching home grants one roll', () => {
+    const state = setup({ tokens: { red: [track(LAST_TRACK_PROGRESS), track(3)] } });
+    const { events } = rollAndMove(state, 6, 0);
+    expect(extra(events)).toEqual([{ type: 'extraTurn', color: 'red', reasons: ['six', 'home'] }]);
+  });
+
+  it('a capture bonus neither resets nor extends the six streak', () => {
+    // Six + capture (streak 1), another six (streak 2): the capture did not reset it…
+    let state = setup({ tokens: { red: [track(1), track(30)], green: [track(progressAt('green', 7))] } });
+    state = rollAndMove(state, 6, 0).state; // 1 → 7 captures green
+    expect(state.turn).toMatchObject({ color: 'red', consecutiveSixes: 1 });
+    state = rollAndMove(state, 6, 1).state; // 30 → 36
+    expect(state.turn).toMatchObject({ color: 'red', consecutiveSixes: 2 }); // …nor added an extra count
+    // …so the next six is the third in a row and forfeits the turn.
+    const { events } = expectOk(rollDice(state, 'red', 6));
+    expect(eventTypes(events)).toContain('turnForfeited');
+  });
+
+  it('the third six is void even when it would have captured', () => {
+    const base = setup({ tokens: { red: [track(1)], green: [track(progressAt('green', 7))] } });
+    const state = { ...base, turn: { ...base.turn, consecutiveSixes: 2 } };
+    const { state: after, events } = expectOk(rollDice(state, 'red', 6));
+    expect(eventTypes(events)).toEqual(['diceRolled', 'turnForfeited', 'turnPassed']);
+    expect(tokensOf(after, 'green')[0]).toEqual(track(progressAt('green', 7))); // not captured
+  });
+
+  it('a non-six capture after two sixes keeps playing from a fresh streak', () => {
+    const base = setup({ tokens: { red: [track(1)], green: [track(progressAt('green', 4))] } });
+    const state = { ...base, turn: { ...base.turn, consecutiveSixes: 2 } };
+    const { state: next, events } = rollAndMove(state, 3, 0);
+    expect(extra(events)).toHaveLength(1);
+    expect(next.turn).toMatchObject({ color: 'red', phase: 'awaitingRoll', consecutiveSixes: 0 });
+  });
+
+  it('winning ends the game instead of granting a bonus', () => {
+    const state = setup({ tokens: { red: [home, home, home, lane(5)] } });
+    const { state: next, events } = rollAndMove(state, 1, 3);
+    expect(extra(events)).toEqual([]);
+    expect(next.turn.phase).toBe('finished');
+    expect(eventTypes(events).filter((t) => t === 'gameWon')).toHaveLength(1);
+  });
+
+  it('a plain non-six move with no capture or home passes the turn', () => {
+    const { state: next, events } = rollAndMove(setup({ tokens: { red: [track(1)] } }), 3, 0);
+    expect(extra(events)).toEqual([]);
+    expect(next.turn.color).toBe('green');
+  });
+
+  it('own tokens stack on a normal square and nothing is captured', () => {
+    const state = setup({ tokens: { red: [track(1), track(4)] } });
+    const { state: next, events } = rollAndMove(state, 3, 0);
+    expect(tokensOf(next, 'red').slice(0, 2)).toEqual([track(4), track(4)]);
+    expect(eventTypes(events)).not.toContain('tokenCaptured');
+    expect(next.turn.color).toBe('green');
+  });
+
+  it('a stack of opponents is no blockade: tokens pass over it', () => {
+    const at = progressAt('green', 4);
+    const state = setup({ tokens: { red: [track(1)], green: [track(at), track(at)] } });
+    const { state: next } = rollAndMove(state, 5, 0);
+    expect(tokensOf(next, 'red')[0]).toEqual(track(6));
+    expect(tokensOf(next, 'green').slice(0, 2)).toEqual([track(at), track(at)]);
   });
 });

@@ -1,6 +1,8 @@
 import type { PlayerState } from '@ludo/shared';
 import { AnimatePresence, motion } from 'framer-motion';
-import { colorVar, type LocalPlayer } from '../lib/players.ts';
+import { COLOR_LABEL, colorVar, type LocalPlayer } from '../lib/players.ts';
+import { Avatar } from './Avatar.tsx';
+import { ColorMark, MARK_NAME } from './marks.tsx';
 
 /** `away`: connected but marked Away after repeated timeouts (online games). */
 export type Presence = 'online' | 'offline' | 'away' | 'left';
@@ -64,7 +66,7 @@ export function PlayerCard({
           }}
           aria-hidden
         >
-          {player.avatar}
+          <Avatar id={player.avatar} className="size-[88%]" />
         </div>
         {showPresence && presence !== 'left' && (
           <span
@@ -95,6 +97,9 @@ export function PlayerCard({
       <div className="min-w-0">
         <div className="truncate text-sm font-extrabold leading-tight sm:text-base">
           {winner && <span aria-label="Winner">👑 </span>}
+          {/* Shape + colour, so seats never rely on colour alone (matches the tokens). */}
+          <ColorMark color={player.color} fill={colorVar(player.color, 'deep')} className="mr-1.5 inline-block size-2.5 align-[0.02em]" />
+          <span className="sr-only">{COLOR_LABEL[player.color]} {MARK_NAME[player.color]}: </span>
           {player.name}
         </div>
         {away ? (

@@ -5,6 +5,7 @@ import { NotFoundPage } from '../pages/NotFoundPage.tsx';
 import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { RouteLoading } from './RouteLoading.tsx';
 import { Analytics } from '@vercel/analytics/react';
+import { redactAnalyticsEvent } from '../lib/analytics.ts';
 
 // The landing page ships in the first bundle. Everything else (and the
 // socket connection to the game server) loads only when someone plays.
@@ -29,7 +30,8 @@ export function App() {
   return (
     <>
       <RouterProvider router={router} />
-      <Analytics />
+      {/* Room codes are join keys: they never leave the browser in analytics. */}
+      <Analytics beforeSend={redactAnalyticsEvent} />
     </>
   );
 }

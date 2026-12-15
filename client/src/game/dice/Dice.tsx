@@ -18,9 +18,10 @@ function Face({ value, color }: { value: number | null; color: PlayerColor }) {
   return (
     <svg viewBox="0 0 30 30" className="h-full w-full" aria-hidden>
       {value === null ? (
-        <text x="15" y="20" textAnchor="middle" fontSize="13" fontWeight="800" fill={colorVar(color, 'deep')}>
-          ?
-        </text>
+        // Not rolled yet: a resting die, its pips pressed faintly into the face.
+        (PIPS[5] ?? []).map(([cx, cy]) => (
+          <circle key={`${cx}${cy}`} cx={7 + cx * 8} cy={7 + cy * 8} r={2.9} fill={colorVar(color, 'deep')} opacity={0.2} />
+        ))
       ) : (
         pips.map(([cx, cy]) => (
           <circle key={`${cx}${cy}`} cx={7 + cx * 8} cy={7 + cy * 8} r={2.9} fill={value === 6 ? colorVar(color, 'deep') : 'var(--color-ink)'} />
@@ -73,7 +74,7 @@ export function Dice({ value, rolling, rollId, color, canRoll, onRoll }: DicePro
       disabled={!canRoll}
       aria-label={canRoll ? 'Roll the dice' : value ? `Dice shows ${value}` : 'Dice'}
       data-testid="dice"
-      className="relative grid size-16 shrink-0 place-items-center rounded-[1.1rem] border-[3px] bg-card p-2 shadow-card transition-colors disabled:cursor-default sm:size-[4.5rem]"
+      className="relative grid size-[4.25rem] shrink-0 place-items-center rounded-[1.1rem] border-[3px] bg-card p-2 shadow-card transition-colors disabled:cursor-default sm:size-[4.75rem] wide:size-20"
       style={{ borderColor: colorVar(color), boxShadow: `0 4px 0 ${colorVar(color, 'deep')}` }}
       animate={controls}
       {...(canRoll ? { whileTap: { y: 3, boxShadow: `0 1px 0 ${colorVar(color, 'deep')}` } } : {})}

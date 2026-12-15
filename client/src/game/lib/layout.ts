@@ -1,5 +1,6 @@
 import { coordOf, type GameState, type PlayerColor } from '@ludo/shared';
 import { toPoint, type Point } from './geometry.ts';
+import { viewPoint, type QuarterTurns } from './orientation.ts';
 
 export interface TokenPlacement {
   readonly color: PlayerColor;
@@ -34,12 +35,13 @@ const STACK_SCALE = [1, 0.78, 0.68, 0.62] as const;
  * Where to draw every token. Tokens sharing a cell (own stacks, mixed colours
  * on safe squares, finished tokens at home) are fanned out and shrunk.
  */
-export function placeTokens(state: GameState): TokenPlacement[] {
+export function placeTokens(state: GameState, turns: QuarterTurns = 0): TokenPlacement[] {
   const groups = new Map<string, { color: PlayerColor; token: number; base: Point }[]>();
 
   for (const player of state.players) {
     player.tokens.forEach((position, token) => {
-      const base = toPoint(coordOf(player.color, token, position));
+      // Rotate before fanning out, so stacks spread the same way on every player's screen.
+      const base = viewPoint(toPoint(coordOf(player.color, token, position)), turns);
       const key = `${base.x},${base.y}`;
       const group = groups.get(key) ?? [];
       group.push({ color: player.color, token, base });

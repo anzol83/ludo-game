@@ -193,9 +193,17 @@ describe('deploy handoff between two instances', () => {
     await wait(150);
     expect(newInstance).toBeNull();
 
-    g.ana.on('disconnect', () => log.push('players disconnected'));
+    // The client learns of the disconnect over the network, a moment after the server closes its
+    // socket — and the successor (already listening) can finish starting before that arrives.
+    // Wait for the event itself rather than assume it lands before `booting` settles.
+    const anaDisconnected = new Promise<void>((resolve) =>
+      g.ana.once('disconnect', () => {
+        log.push('players disconnected');
+        resolve();
+      }),
+    );
     await oldInstance.shutdown({ reason: 'SIGTERM' });
-    await booting;
+    await Promise.all([booting, anaDisconnected]);
 
     // Order: state saved (final version) → lease handed over → players disconnected → successor started.
     expect(log.filter((l) => l !== 'new instance started' && !l.startsWith('save v-'))).toEqual([
@@ -284,7 +292,7 @@ describe('SIGTERM on the real server process', () => {
     const port = 40_000 + Math.floor(Math.random() * 20_000);
     const child = spawn(process.execPath, ['--import', 'tsx', join(import.meta.dirname, '..', 'src', 'index.ts')], {
       cwd: join(import.meta.dirname, '..'),
-      env: { ...process.env, NODE_ENV: 'development', PORT: String(port), CLIENT_ORIGIN: ORIGIN, LOG_FORMAT: 'json', LOG_LEVEL: 'info', MONGODB_URI: '' },
+      env: { ...process.env, NODE_ENV: 'development', PORT: String(port), CLIENT_ORIGIN: ORIGIN, LOG_FORMAT: 'json', LOG_LEVEL: 'debug', MONGODB_URI: '' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const events: string[] = [];
@@ -318,12 +326,19 @@ describe('SIGTERM on the real server process', () => {
       await connected(socket);
       const created = ok(await socket.emitWithAck('room:create', { profile: profile('Ana', 'red') }));
       expect(created.room.code).toHaveLength(6);
-      socket.on('disconnect', () => events.push('client.disconnected'));
+      let clientDisconnected = false;
+      socket.on('disconnect', () => (clientDisconnected = true));
 
       child.kill('SIGTERM');
       expect(await exited).toBe(0);
-      const order = events.filter((e) => ['server.stopping', 'server.rooms_saved', 'client.disconnected', 'server.stopped'].includes(e));
-      expect(order).toEqual(['server.stopping', 'server.rooms_saved', 'client.disconnected', 'server.stopped']);
+      // Order as the server did it, read from its own log (one ordered stdout stream): the player
+      // stays connected until the room is saved, is disconnected after that, then the server stops.
+      // (The client's own 'disconnect' arrives over the network, unsynchronised with the log pipe,
+      // so it is checked separately below rather than interleaved with the log lines.)
+      const order = events.filter((e) => ['server.stopping', 'server.rooms_saved', 'socket.disconnected', 'server.stopped'].includes(e));
+      expect(order).toEqual(['server.stopping', 'server.rooms_saved', 'socket.disconnected', 'server.stopped']);
+      // …and the player really was disconnected.
+      await until(() => clientDisconnected, 'client sees the disconnect', 5_000);
     } finally {
       if (child.exitCode === null) child.kill('SIGKILL');
     }

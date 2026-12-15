@@ -1,10 +1,11 @@
 """Game screen layout across phone, tablet and desktop sizes (pass-and-play screen, real build).
 
-* Portrait / desktop: the geometry of the header, seats, board, dice and status
-  must match layout-baseline.json, captured before the landscape layout was
-  added — so the portrait layout is provably unchanged.
-* Short landscape (phones held sideways): board beside the controls, nothing
-  clipped, no scrolling, no horizontal overflow, a usable board and dice.
+* Portrait, tablets and small desktops: the geometry of the header, seats, board,
+  dice and status must match layout-baseline.json — so layout changes are always
+  deliberate. Record a new baseline with LAYOUT_RECORD=1 after an intended change.
+* Side panel (phones held sideways, and wide desktop windows ≥ 1100 px): board
+  beside the controls, nothing clipped, no scrolling, no horizontal overflow, a
+  usable board and dice.
 
 Run with `npm run dev` going (only the client is needed).
 """
@@ -14,7 +15,8 @@ from playwright.sync_api import sync_playwright
 SITE = os.environ.get('E2E_SITE', 'http://localhost:5173')
 OUT = os.environ.get('E2E_SHOTS', '/tmp/ludo-e2e-shots'); pathlib.Path(OUT).mkdir(parents=True, exist_ok=True)
 BASELINE = json.load(open(pathlib.Path(__file__).with_name('layout-baseline.json')))
-LANDSCAPE = [(568, 320), (640, 360), (667, 375), (740, 360), (812, 375), (844, 390), (896, 414), (932, 430)]
+LANDSCAPE = [(568, 320), (640, 360), (667, 375), (740, 360), (812, 375), (844, 390), (896, 414), (932, 430), (1280, 800), (1440, 900), (1920, 1080)]
+RECORD = os.environ.get('LAYOUT_RECORD') == '1'
 JS = """() => {
   const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]; };
   return {
@@ -46,14 +48,22 @@ with sync_playwright() as pw:
         time.sleep(2.2)
         return ctx, page
 
+    recorded = {}
     for key, expected in BASELINE.items():
         w, h = map(int, key.split('x'))
         ctx, page = screen(w, h)
         got = page.evaluate(JS)
+        if RECORD:
+            recorded[key] = {k: got[k] for k in ('header', 'board', 'dice', 'status', 'seats')}
+            expected = recorded[key]
         same = all(got[k] == expected[k] for k in ('header', 'board', 'dice', 'status', 'seats'))
         diff = {k: (expected[k], got[k]) for k in ('header', 'board', 'dice', 'status') if got[k] != expected[k]}
         check(f'{key}: layout identical to the baseline', same, str(diff)[:200])
         ctx.close()
+
+    if RECORD:
+        pathlib.Path(__file__).with_name('layout-baseline.json').write_text(json.dumps(recorded, indent=2) + '\n')
+        print('recorded a new layout baseline')
 
     for w, h in LANDSCAPE:
         ctx, page = screen(w, h)

@@ -13,6 +13,7 @@ import { Button } from '../../components/Button.tsx';
 import { colorVar } from '../../game/lib/players.ts';
 import { useGuest } from '../stores/guestStore.ts';
 import { ColorPicker, type TakenColor } from './ColorPicker.tsx';
+import { Avatar as AvatarArt, avatarName } from '../../game/players/Avatar.tsx';
 
 interface GuestSetupFormProps {
   submitLabel: string;
@@ -63,7 +64,7 @@ export function GuestSetupForm({ submitLabel, busy, error, taken = {}, onSubmit 
           style={{ background: colorVar(color, 'soft'), boxShadow: `inset 0 0 0 3px ${colorVar(color)}` }}
           aria-hidden
         >
-          {avatar}
+          <AvatarArt id={avatar} className="size-[88%]" />
         </span>
         <input
           id={nameId}
@@ -95,6 +96,7 @@ export function GuestSetupForm({ submitLabel, busy, error, taken = {}, onSubmit 
               role="radio"
               aria-checked={avatar === option}
               aria-label={`Avatar ${option}`}
+              title={avatarName(option)}
               onClick={() => {
                 setAvatar(option);
                 sound.tap();
@@ -105,7 +107,7 @@ export function GuestSetupForm({ submitLabel, busy, error, taken = {}, onSubmit 
                 background: avatar === option ? colorVar(color, 'soft') : undefined,
               }}
             >
-              {option}
+              <AvatarArt id={option} className="size-[80%]" />
             </button>
           ))}
         </div>

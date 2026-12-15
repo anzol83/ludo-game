@@ -14,7 +14,8 @@ python3 e2e/online.py    # 2–4 browsers: real multiplayer, refresh, offline/on
 python3 e2e/polish.py    # reactions, mobile layout, accessibility details
 python3 e2e/audio.py     # audio system, settings persistence, autoplay rules
 python3 e2e/resilience.py # seats survive outages, reloads, closing the tab and a second tab
-python3 e2e/layout.py    # portrait geometry unchanged (layout-baseline.json); phones in landscape fit
+python3 e2e/layout.py    # geometry matches layout-baseline.json (LAYOUT_RECORD=1 re-records); side panel on landscape phones and wide desktops
+python3 e2e/orientation.py # 2–4 browsers: each player's yard bottom-left, cards beside yards, real touch moves, all screens agree
 ```
 
 The turn timer suite needs a shorter clock still:

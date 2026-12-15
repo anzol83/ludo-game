@@ -3,6 +3,7 @@ import { motion, type Transition } from 'framer-motion';
 import { memo, useMemo } from 'react';
 import type { Point } from '../lib/geometry.ts';
 import { colorVar } from '../lib/players.ts';
+import { markPath } from '../players/marks.tsx';
 
 export interface TokenProps {
   color: PlayerColor;
@@ -128,7 +129,7 @@ function TokenView({
           )}
           <circle r={0.34} cy={0.04} fill={colorVar(color, 'deep')} />
           <circle r={0.31} cy={-0.02} fill={colorVar(color)} stroke="rgb(255 255 255 / 0.9)" strokeWidth={0.05} />
-          <circle r={0.12} cy={-0.02} fill="rgb(255 255 255 / 0.92)" />
+          <path d={markPath(color, 0.115)} transform="translate(0 -0.02)" fill="rgb(255 255 255 / 0.94)" />
           <ellipse cx={-0.1} cy={-0.15} rx={0.09} ry={0.05} fill="rgb(255 255 255 / 0.45)" />
         </motion.g>
       </motion.g>

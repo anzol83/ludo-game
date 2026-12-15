@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { LudoBoard } from '../board/LudoBoard.tsx';
 import { Dice } from '../dice/Dice.tsx';
 import { COLOR_LABEL, colorVar, type LocalPlayer } from '../lib/players.ts';
+import { seatLayout, viewTurnsFor } from '../lib/orientation.ts';
 import { PlayerCard, type CardReaction, type Presence } from '../players/PlayerCard.tsx';
 import { TURN_BANNER_MS } from '../lib/timing.ts';
 import type { Busy, CaptureFx, DiceState, Notice, TokenMotion } from '../store/localGameStore.ts';
@@ -11,10 +12,8 @@ import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { AudioSettingsButton } from '../../audio/AudioSettingsButton.tsx';
 import { sound } from '../../audio/index.ts';
 import { BackIcon } from './icons.tsx';
+import { Avatar } from '../players/Avatar.tsx';
 
-/** Seat slots mirror the yard corners: red top-left, green top-right, blue bottom-left, yellow bottom-right. */
-const TOP: readonly [PlayerColor, PlayerColor] = ['red', 'green'];
-const BOTTOM: readonly [PlayerColor, PlayerColor] = ['blue', 'yellow'];
 
 const iconButton =
   'grid size-10 place-items-center rounded-full text-ink-soft transition-colors hover:bg-paper-deep hover:text-ink active:scale-95';
@@ -89,7 +88,7 @@ function TurnBanner({ color, label, avatar }: { color: PlayerColor; label: strin
         style={{ borderColor: colorVar(color) }}
       >
         <span className="grid size-8 place-items-center rounded-full text-lg" style={{ background: colorVar(color, 'soft') }} aria-hidden>
-          {avatar}
+          <Avatar id={avatar} className="size-[88%]" />
         </span>
         {label}
       </div>
@@ -123,6 +122,9 @@ export function GameView({
   const closeConfirm = useCallback(() => setConfirmLeave(false), []);
 
   const { turn, winner } = game;
+  // Online, each player sees their own yard bottom-left; seat cards sit beside their yards.
+  const turns = viewTurnsFor(myColor);
+  const { top: TOP, bottom: BOTTOM } = seatLayout(turns);
   // The engine hands the turn over as soon as a move is accepted; keep showing
   // the mover until their token has finished travelling.
   const shownColor: PlayerColor = tokenMotion?.color ?? turn.color;
@@ -194,7 +196,7 @@ export function GameView({
   };
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[36rem] flex-col px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-[max(env(safe-area-inset-top),0.5rem)] short-landscape:max-w-[60rem] short-landscape:px-[max(env(safe-area-inset-left),env(safe-area-inset-right),0.75rem)]">
+    <div className="mx-auto flex min-h-dvh w-full max-w-[36rem] flex-col px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-[max(env(safe-area-inset-top),0.5rem)] side-panel:max-w-[60rem] wide:max-w-[84rem] side-panel:px-[max(env(safe-area-inset-left),env(safe-area-inset-right),0.75rem)]">
       {/* Equal side columns keep the title centred whatever the controls are. */}
       <header className="grid h-12 grid-cols-[5.25rem_1fr_5.25rem] items-center">
         <button
@@ -222,8 +224,8 @@ export function GameView({
       </header>
 
       {/* Portrait: one column. Short landscape: board on the left, everything else stacked on the right. */}
-      <div className="flex flex-1 flex-col justify-center short-landscape:grid short-landscape:grid-cols-[auto_minmax(0,1fr)] short-landscape:content-center short-landscape:items-center short-landscape:gap-x-4">
-        <div className="grid grid-cols-2 gap-2 short-landscape:col-start-2">
+      <div className="flex flex-1 flex-col justify-center side-panel:grid side-panel:grid-cols-[auto_minmax(0,1fr)] wide:grid-cols-[auto_minmax(24rem,27rem)] wide:grid-rows-[1fr_repeat(4,auto)_1fr] wide:justify-center side-panel:content-center side-panel:items-center side-panel:gap-x-4 wide:gap-x-10">
+        <div className="grid grid-cols-2 gap-2 side-panel:col-start-2 wide:row-start-2">
           {seat(TOP[0], 'left')}
           {seat(TOP[1], 'right')}
         </div>
@@ -231,9 +233,9 @@ export function GameView({
         <div
           // Fit the board to whichever is tighter: the width, or the height left after the chrome.
           // Short landscape: as tall as the screen allows below the header, in its own column.
-          className="relative mx-auto my-2 aspect-square w-full max-w-[min(100%,calc(100dvh-15rem))] short-landscape:col-start-1 short-landscape:row-span-6 short-landscape:row-start-1 short-landscape:my-0 short-landscape:w-[calc(100dvh-4.75rem)] short-landscape:max-w-[calc(100vw-21.5rem)]"
+          className="relative mx-auto my-2 aspect-square w-full max-w-[min(100%,calc(100dvh-15rem))] side-panel:col-start-1 side-panel:row-span-6 side-panel:row-start-1 side-panel:my-0 side-panel:w-[calc(100dvh-4.75rem)] side-panel:max-w-[calc(100vw-21.5rem)] wide:w-[min(calc(100dvh-6rem),calc(100vw-34rem))] wide:max-w-none"
         >
-          <LudoBoard game={game} activeColor={shownColor} interactive={choosing} motion={tokenMotion} capture={capture} onMove={onMove} />
+          <LudoBoard game={game} activeColor={shownColor} interactive={choosing} motion={tokenMotion} capture={capture} onMove={onMove} turns={turns} />
           <AnimatePresence>
             {banner && bannerPlayer && (
               <TurnBanner
@@ -246,13 +248,13 @@ export function GameView({
           </AnimatePresence>
         </div>
 
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 short-landscape:col-start-2 short-landscape:mt-2">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 side-panel:col-start-2 side-panel:mt-2 wide:row-start-3">
           {seat(BOTTOM[0], 'left')}
           <Dice value={dice.value} rolling={dice.rolling} rollId={dice.rollId} color={shownColor} canRoll={canRoll} onRoll={onRoll} />
           {seat(BOTTOM[1], 'right')}
         </div>
 
-        <div className="mt-3 flex min-h-12 items-center justify-center short-landscape:col-start-2 short-landscape:mt-1" role="status" aria-live="polite" data-testid="status">
+        <div className="mt-3 flex min-h-12 items-center justify-center side-panel:col-start-2 side-panel:mt-1 wide:row-start-4" role="status" aria-live="polite" data-testid="status">
           <motion.p
             key={status.text}
             initial={{ opacity: 0, y: 6 }}
@@ -280,7 +282,7 @@ export function GameView({
         {clock && !finished && idle && clock.version === game.version && clock.color === turn.color && (
           <TurnTimer clock={clock} mine={myColor !== null && myColor === clock.color} name={name} />
         )}
-        {actions && <div className="short-landscape:col-start-2">{actions}</div>}
+        {actions && <div className="side-panel:col-start-2 wide:row-start-6 wide:self-start">{actions}</div>}
       </div>
 
       {finished && idle && endOverlay}
@@ -323,7 +325,7 @@ function TurnTimer({ clock, mine, name }: { clock: TimerClock; mine: boolean; na
       : `${name}: ${seconds}s`;
   return (
     <div
-      className="mx-auto mt-1 flex w-full max-w-60 items-center gap-2 short-landscape:col-start-2"
+      className="mx-auto mt-1 flex w-full max-w-60 items-center gap-2 side-panel:col-start-2 wide:row-start-5"
       data-testid="turn-timer"
       data-seconds={seconds}
       data-away={clock.away || undefined}

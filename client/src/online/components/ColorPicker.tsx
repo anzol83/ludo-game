@@ -2,6 +2,8 @@ import { PLAYER_COLORS, type PlayerColor } from '@ludo/shared';
 import { motion } from 'framer-motion';
 import { sound } from '../../audio/index.ts';
 import { COLOR_LABEL, colorVar } from '../../game/lib/players.ts';
+import { Avatar } from '../../game/players/Avatar.tsx';
+import { ColorMark } from '../../game/players/marks.tsx';
 
 export interface TakenColor {
   readonly avatar: string;
@@ -49,6 +51,7 @@ export function ColorPicker({ value, onChange, taken = {}, disabled = false, lab
                 opacity: unavailable ? 0.35 : 1,
               }}
             >
+              {!selected && <ColorMark color={color} fill="rgb(255 255 255 / 0.9)" className="size-3.5" />}
               {selected && (
                 <motion.svg
                   initial={{ scale: 0 }}
@@ -68,7 +71,7 @@ export function ColorPicker({ value, onChange, taken = {}, disabled = false, lab
             </span>
             {unavailable ? (
               <span className="absolute -right-1 -top-1 grid size-6 place-items-center rounded-full bg-card text-sm shadow-card" aria-hidden>
-                {owner.avatar}
+                <Avatar id={owner.avatar} className="size-[88%]" />
               </span>
             ) : null}
             <span className={`text-[11px] font-extrabold uppercase tracking-wide ${unavailable ? 'text-ink-faint' : 'text-ink-soft'}`}>

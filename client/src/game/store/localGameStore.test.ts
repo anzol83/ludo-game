@@ -138,7 +138,7 @@ describe('local game controller', () => {
     rollValue(3);
     store().move(0);
     vi.advanceTimersByTime(TOAST_MS - 1);
-    expect(store().notice?.text).toBe('Ana captured Ben!');
+    expect(store().notice?.text).toBe('Ana captured Ben! Roll again!'); // a capture earns another roll
   });
 
   it('forfeits on three sixes', () => {

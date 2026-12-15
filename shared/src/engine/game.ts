@@ -18,6 +18,7 @@ import type {
   EngineError,
   EngineErrorCode,
   EngineResult,
+  ExtraTurnReason,
   GameEvent,
   GameState,
   Move,
@@ -102,9 +103,19 @@ function passTurn(state: GameState, from: PlayerColor, events: GameEvent[]): Tur
   return { color: to, phase: 'awaitingRoll', dice: null, consecutiveSixes: 0 };
 }
 
-/** Same player rolls again (after a six); the six streak is kept. */
-function extraTurn(color: PlayerColor, consecutiveSixes: number, events: GameEvent[]): TurnState {
-  events.push({ type: 'extraTurn', color });
+/**
+ * Same player rolls again — exactly one extra roll, whatever combination of
+ * reasons earned it. The six streak is carried as is: it counts sixes actually
+ * rolled, so a capture or home bonus after a non-six continues from 0 and a
+ * bonus after a six neither resets nor extends the streak.
+ */
+function extraTurn(
+  color: PlayerColor,
+  consecutiveSixes: number,
+  reasons: readonly ExtraTurnReason[],
+  events: GameEvent[],
+): TurnState {
+  events.push({ type: 'extraTurn', color, reasons });
   return { color, phase: 'awaitingRoll', dice: null, consecutiveSixes };
 }
 
@@ -123,7 +134,7 @@ export function rollDice(state: GameState, color: PlayerColor, value: number): E
     turn = passTurn(state, color, events);
   } else if (getLegalMoves(state, color, value).length === 0) {
     events.push({ type: 'noLegalMoves', color, value });
-    turn = value === BONUS_ROLL_VALUE ? extraTurn(color, sixes, events) : passTurn(state, color, events);
+    turn = value === BONUS_ROLL_VALUE ? extraTurn(color, sixes, ['six'], events) : passTurn(state, color, events);
   } else {
     turn = { color, phase: 'awaitingMove', dice: value, consecutiveSixes: sixes };
   }
@@ -160,10 +171,12 @@ export function moveToken(state: GameState, color: PlayerColor, token: number): 
     winner = color;
     events.push({ type: 'gameWon', color });
     turn = { color, phase: 'finished', dice: null, consecutiveSixes: 0 };
-  } else if (dice === BONUS_ROLL_VALUE) {
-    turn = extraTurn(color, state.turn.consecutiveSixes, events);
   } else {
-    turn = passTurn(moved, color, events);
+    const reasons: ExtraTurnReason[] = [];
+    if (dice === BONUS_ROLL_VALUE) reasons.push('six');
+    if (move.captures.length > 0) reasons.push('capture');
+    if (move.to.kind === 'home') reasons.push('home');
+    turn = reasons.length > 0 ? extraTurn(color, state.turn.consecutiveSixes, reasons, events) : passTurn(moved, color, events);
   }
 
   return { ok: true, state: { ...moved, turn, winner, version: state.version + 1 }, events };

@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { Button } from '../../components/Button.tsx';
 import { colorVar } from '../lib/players.ts';
 import type { SeatInfo } from './GameView.tsx';
+import { Avatar } from '../players/Avatar.tsx';
 
 export interface SummaryData {
   readonly startedAt: number;
@@ -117,7 +118,7 @@ export function GameOverSheet({ game, players, summary, primary, vote, secondary
             transition={{ type: 'spring', stiffness: 320, damping: 12, delay: 0.25 }}
             aria-hidden
           >
-            {winner?.avatar ?? '🏁'}
+            {winner ? <Avatar id={winner.avatar} className="size-[88%]" /> : '🏁'}
             {winner && (
               <motion.span
                 className="absolute -top-4 text-2xl"
@@ -174,7 +175,7 @@ export function GameOverSheet({ game, players, summary, primary, vote, secondary
                       style={{ background: colorVar(row.color, 'soft'), boxShadow: `inset 0 0 0 2px ${colorVar(row.color)}` }}
                       aria-hidden
                     >
-                      {row.avatar}
+                      <Avatar id={row.avatar} className="size-[88%]" />
                     </span>
                     <span className="truncate">
                       {row.name}
@@ -209,7 +210,7 @@ export function GameOverSheet({ game, players, summary, primary, vote, secondary
                       aria-label={`${p?.name ?? c} ${yes ? 'is in' : 'hasn’t voted'}`}
                       role="img"
                     >
-                      {p?.avatar}
+                      {p && <Avatar id={p.avatar} className="size-[88%]" />}
                     </motion.span>
                   );
                 })}

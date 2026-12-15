@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useMusicScene } from '../audio/useMusicScene.ts';
 import { Button } from '../components/Button.tsx';
@@ -14,32 +14,99 @@ const rise = (delay: number) => ({
   transition: { delay, duration: 0.55, ease: [0.22, 1, 0.36, 1] as const },
 });
 
-/** Small die face used as step numbers. */
-function DieFace({ value, color }: { value: 1 | 2 | 3; color: 'red' | 'green' | 'yellow' }) {
-  const pips: Record<1 | 2 | 3, [number, number][]> = {
-    1: [[1, 1]],
-    2: [[0, 0], [2, 2]],
-    3: [[0, 0], [1, 1], [2, 2]],
-  };
+type RuleIcon = 'six' | 'capture' | 'star' | 'home' | 'stack' | 'win';
+
+/** Rule glyphs drawn in the board's own vocabulary: die pips, tokens, stars, the home triangle. */
+function RuleGlyph({ icon }: { icon: RuleIcon }) {
+  const token = (cx: number, cy: number, color: 'red' | 'green' | 'yellow' | 'blue') => (
+    <g key={`${cx}${cy}`}>
+      <circle cx={cx} cy={cy + 0.6} r={5.2} fill={colorVar(color, 'deep')} />
+      <circle cx={cx} cy={cy} r={4.8} fill={colorVar(color)} stroke="white" strokeWidth={0.9} />
+    </g>
+  );
   return (
-    <svg viewBox="0 0 30 30" className="size-12 shrink-0" aria-hidden>
-      <rect x="1.5" y="1.5" width="27" height="27" rx="7" fill="var(--color-card)" stroke={colorVar(color)} strokeWidth="2.5" />
-      {pips[value].map(([x, y]) => (
-        <circle key={`${x}${y}`} cx={8 + x * 7} cy={8 + y * 7} r="2.6" fill="var(--color-ink)" />
-      ))}
+    <svg viewBox="0 0 30 30" className="size-9 shrink-0" aria-hidden>
+      {icon === 'six' && (
+        <>
+          <rect x="2" y="2" width="26" height="26" rx="6.5" fill="var(--color-card)" stroke="var(--color-ink)" strokeWidth="1.8" />
+          {[8, 15, 22].flatMap((y) => [10, 20].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="2.4" fill={colorVar('red', 'deep')} />))}
+        </>
+      )}
+      {icon === 'capture' && (
+        <>
+          {token(19, 18, 'green')}
+          {token(11, 11, 'red')}
+          <path d="M21 5 l3 -2.5 M24.5 9 l3.5 -0.5 M17 4.5 l0 -3" stroke="var(--color-ink)" strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      )}
+      {icon === 'star' && (
+        <>
+          <rect x="3" y="3" width="24" height="24" rx="5" fill={colorVar('yellow')} />
+          <path d="M15 7.5 L17.1 12.6 L22.6 13 L18.4 16.5 L19.7 21.9 L15 19 L10.3 21.9 L11.6 16.5 L7.4 13 L12.9 12.6 Z" fill="white" />
+        </>
+      )}
+      {icon === 'home' && (
+        <>
+          <path d="M3 3 L15 15 L3 27 Z" fill={colorVar('red')} />
+          <path d="M3 3 L27 3 L15 15 Z" fill={colorVar('green')} />
+          <path d="M27 3 L27 27 L15 15 Z" fill={colorVar('yellow')} />
+          <path d="M3 27 L15 15 L27 27 Z" fill={colorVar('blue')} />
+          <circle cx="15" cy="15" r="2.6" fill="var(--color-card)" />
+        </>
+      )}
+      {icon === 'stack' && (
+        <>
+          {token(10, 18, 'blue')}
+          {token(17, 18, 'blue')}
+          <path d="M4 9 H24 M20 5 L25 9 L20 13" fill="none" stroke="var(--color-ink)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+      {icon === 'win' && (
+        <>
+          {token(8, 22, 'yellow')}
+          {token(15, 22, 'yellow')}
+          {token(22, 22, 'yellow')}
+          <path d="M6 12 L8.5 5 L12.5 9.5 L15 4 L17.5 9.5 L21.5 5 L24 12 Z" fill={colorVar('yellow', 'deep')} stroke="var(--color-ink)" strokeWidth="1.3" strokeLinejoin="round" />
+        </>
+      )}
     </svg>
   );
 }
 
-function Step({ value, color, title, children }: { value: 1 | 2 | 3; color: 'red' | 'green' | 'yellow'; title: string; children: ReactNode }) {
+const HOUSE_RULES: readonly { icon: RuleIcon; title: string; text: string }[] = [
+  { icon: 'six', title: 'Sixes', text: 'Roll a 6 to bring a token out. Every 6 rolls again; three in a row and the turn is lost.' },
+  { icon: 'capture', title: 'Captures', text: 'Land on a rival to send them back to their yard, and take another roll.' },
+  { icon: 'star', title: 'Safe squares', text: 'Stars and start squares are safe. Any colours can share them.' },
+  { icon: 'stack', title: 'No blockades', text: 'Stacks never block the way. Land on a rival stack and it all goes home.' },
+  { icon: 'home', title: 'Home', text: 'Your lane is yours alone. Reach home with the exact roll, then roll again.' },
+  { icon: 'win', title: 'Winning', text: 'First to bring all four tokens home wins. One bonus roll per move, however you earn it.' },
+];
+
+/** The rules as a printed card from the box lid: what you'll actually play, before you play it. */
+function HouseRules() {
   return (
-    <li className="flex gap-4">
-      <DieFace value={value} color={color} />
-      <div>
-        <h3 className="font-display text-xl font-semibold">{title}</h3>
-        <p className="mt-0.5 text-ink-soft">{children}</p>
+    <section
+      className="mx-auto mt-8 max-w-3xl rounded-[1.25rem] border-2 border-ink bg-card px-5 pb-3 pt-5 shadow-[0_4px_0_var(--color-ink)] sm:px-8 sm:pt-7"
+      aria-labelledby="rules-heading"
+    >
+      <div className="flex flex-col gap-1 border-b-2 border-ink pb-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+        <h2 id="rules-heading" className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">
+          House rules
+        </h2>
+        <span className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-ink-soft">Classic Ludo · 2–4 players</span>
       </div>
-    </li>
+      <dl className="grid sm:grid-cols-2 sm:gap-x-8">
+        {HOUSE_RULES.map((rule) => (
+          <div key={rule.title} className="flex gap-3.5 border-b border-dashed border-line py-3.5 last:border-b-0 sm:[&:nth-last-child(2)]:border-b-0">
+            <RuleGlyph icon={rule.icon} />
+            <div>
+              <dt className="text-sm font-extrabold uppercase tracking-wide">{rule.title}</dt>
+              <dd className="mt-0.5 text-[15px] leading-snug text-ink-soft">{rule.text}</dd>
+            </div>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -146,26 +213,16 @@ export function HomePage() {
           <TrackDivider />
         </div>
 
-        <section className="mx-auto mt-8 max-w-3xl" aria-labelledby="how-heading">
-          <h2 id="how-heading" className="text-center font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-            Rolling in three moves
-          </h2>
-          <ol className="mt-8 grid gap-7 sm:grid-cols-3 sm:gap-6">
-            <Step value={1} color="red" title="Make a room">
-              Pick a name, an avatar and your colour. That’s the whole sign-up.
-            </Step>
-            <Step value={2} color="green" title="Share the link">
-              Send it anywhere. Friends tap it and land straight in your lobby.
-            </Step>
-            <Step value={3} color="yellow" title="Roll the dice">
-              When everyone’s ready, the host starts. Classic rules, any phone.
-            </Step>
-          </ol>
-        </section>
+        <HouseRules />
 
-        <section className="mx-auto mt-14 max-w-xl rounded-[1.75rem] border-2 border-ink bg-card p-6 text-center shadow-[0_5px_0_var(--color-ink)] sm:p-8">
-          <h2 className="font-display text-3xl font-semibold tracking-tight">Got a group chat? You’ve got a game.</h2>
-          <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+        <section className="mx-auto mt-14 flex max-w-3xl flex-col items-center gap-5 text-center sm:flex-row sm:justify-between sm:text-left" aria-labelledby="cta-heading">
+          <div>
+            <h2 id="cta-heading" className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+              Your move.
+            </h2>
+            <p className="mt-1 text-ink-soft">Make a room, share the link and you’re rolling within a minute.</p>
+          </div>
+          <div className="flex w-full shrink-0 flex-col gap-3 sm:w-auto sm:flex-row">
             <Button onClick={() => void navigate('/new')}>Play with Friends</Button>
             <Button variant="secondary" onClick={() => setJoinOpen(true)}>
               I have a code

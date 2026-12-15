@@ -1,6 +1,7 @@
 import { MAX_PLAYERS, type LobbyPlayer } from '@ludo/shared';
 import { AnimatePresence, motion } from 'framer-motion';
 import { COLOR_LABEL, colorVar } from '../../game/lib/players.ts';
+import { Avatar } from '../../game/players/Avatar.tsx';
 
 interface SeatListProps {
   players: readonly LobbyPlayer[];
@@ -69,7 +70,7 @@ export function SeatList({ players, hostId, meId }: SeatListProps) {
                   }}
                   aria-hidden
                 >
-                  {player.avatar}
+                  <Avatar id={player.avatar} className="size-[88%]" />
                 </span>
                 {isHost && (
                   <span className="absolute -right-1.5 -top-2 text-base" title="Host" aria-hidden>
